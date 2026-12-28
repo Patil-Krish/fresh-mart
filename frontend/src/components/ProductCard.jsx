@@ -130,26 +130,17 @@ export default function ProductCard({ product, onQuickView }) {
       </div>
 
       {/* Product Content Details */}
-      <div style={{ padding: '1rem', display: 'flex', flexDirection: 'column', flex: 1 }}>
-        <div style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: '700', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
+      <div className="fm-product-body">
+        <div
+          className="fm-product-meta"
+          title={`${product.category}${product.origin ? ` • ${product.origin}` : ''}`}
+        >
           {product.category} {product.origin ? `• ${product.origin}` : ''}
         </div>
 
         <h3
           onClick={() => onQuickView && onQuickView(product)}
-          style={{
-            fontSize: '0.95rem',
-            fontWeight: '700',
-            color: '#0f172a',
-            marginBottom: '0.4rem',
-            lineHeight: 1.35,
-            minHeight: '2.7em',
-            cursor: 'pointer',
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-          }}
+          className="fm-product-title"
           title={displayName}
         >
           {displayName}
@@ -199,17 +190,17 @@ export default function ProductCard({ product, onQuickView }) {
         )}
 
         {/* Pricing and Action row */}
-        <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '0.5rem', borderTop: '1px solid #f8fafc' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.35rem', flexWrap: 'wrap' }}>
+        <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem', paddingTop: '0.45rem', borderTop: '1px solid #f8fafc' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.25rem', flexWrap: 'wrap' }}>
               {!selectedVariant && variants.length > 1 && (
-                <span style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b' }}>from</span>
+                <span style={{ fontSize: '0.68rem', fontWeight: '600', color: '#64748b' }}>from</span>
               )}
-              <span style={{ fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
+              <span style={{ fontSize: 'clamp(0.98rem, 3vw, 1.15rem)', fontWeight: '800', color: '#0f172a' }}>
                 ₹{displayedPrice}
               </span>
               {displayedMrp && displayedMrp > displayedPrice && (
-                <span style={{ fontSize: '0.825rem', color: '#94a3b8', textDecoration: 'line-through' }}>
+                <span style={{ fontSize: '0.75rem', color: '#94a3b8', textDecoration: 'line-through' }}>
                   ₹{displayedMrp}
                 </span>
               )}
@@ -233,13 +224,14 @@ export default function ProductCard({ product, onQuickView }) {
                 color: '#059669',
                 border: '1.5px solid #10b981',
                 borderRadius: '8px',
-                padding: '0.45rem 0.9rem',
-                fontSize: '0.85rem',
+                padding: '0.38rem 0.68rem',
+                fontSize: '0.78rem',
                 fontWeight: '700',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.3rem',
+                gap: '0.2rem',
+                flexShrink: 0,
                 transition: 'all 0.2s ease',
               }}
               onMouseEnter={(e) => {

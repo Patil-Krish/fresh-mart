@@ -234,127 +234,123 @@ function AppContent() {
         onOpenChat={() => setShowChat((prev) => !prev)}
       />
 
-      {/* Hero Showcase Section (Compact & Modern) */}
-      <section style={{ background: 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 50%, #a7f3d0 100%)', padding: '1.75rem 0 1.5rem 0', position: 'relative', overflow: 'hidden' }}>
-        <div className="container" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', alignItems: 'center' }}>
+      {/* Hero Showcase Section (Responsive across phones, tablets & desktop) */}
+      <section className="fm-hero-section">
+        <div className="container fm-hero-grid">
           
           {/* Left Text */}
           <motion.div
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.4 }}
+            style={{ minWidth: 0 }}
           >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#ffffff', padding: '0.25rem 0.65rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', color: '#047857', marginBottom: '0.75rem', boxShadow: '0 2px 6px rgba(16,185,129,0.12)' }}>
-              <Sparkles size={13} color="#10b981" />
-              <span>HYPERLOCAL ORGANIC GROCERY PLATFORM</span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#ffffff', padding: '0.24rem 0.6rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: '700', color: '#047857', marginBottom: '0.6rem', boxShadow: '0 2px 6px rgba(16,185,129,0.12)' }}>
+              <Sparkles size={12} color="#10b981" />
+              <span>HYPERLOCAL ORGANIC GROCERY</span>
             </div>
 
-            <h1 style={{ fontSize: '2.1rem', fontWeight: '800', lineHeight: 1.15, color: '#064e3b', marginBottom: '0.75rem', letterSpacing: '-0.02em' }}>
+            <h1 className="fm-hero-title">
               Fresh, Pure Groceries <br />
               <span style={{ color: '#059669', background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
                 Delivered in 10 Mins.
               </span>
             </h1>
 
-            <p style={{ fontSize: '0.925rem', color: '#334155', marginBottom: '1.25rem', maxWidth: '440px', lineHeight: 1.5 }}>
+            <p style={{ fontSize: 'clamp(0.84rem, 2.6vw, 0.94rem)', color: '#334155', marginBottom: '1rem', maxWidth: '460px', lineHeight: 1.5 }}>
               Directly harvested from local verified farms. Chemical-free greens, hormone-free A2 dairy, and bakery items at farm-direct prices.
             </p>
 
-            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <div className="fm-hero-actions">
               <button
+                type="button"
                 onClick={() => {
                   const el = document.getElementById('catalog-section');
                   if (el) el.scrollIntoView({ behavior: 'smooth' });
                 }}
                 className="btn btn-primary"
-                style={{ padding: '0.65rem 1.25rem', fontSize: '0.9rem' }}
               >
                 <span>Shop Fresh Catalog</span>
-                <ArrowRight size={16} />
+                <ArrowRight size={15} />
               </button>
 
               <button
+                type="button"
                 onClick={() => setShowRecipes(true)}
                 className="btn btn-outline"
-                style={{ padding: '0.65rem 1.15rem', fontSize: '0.9rem', background: '#ffffff' }}
+                style={{ background: '#ffffff' }}
               >
                 <span>Browse 90+ Recipes</span>
               </button>
             </div>
 
             {/* Feature Perks */}
-            <div style={{ display: 'flex', gap: '1.25rem', marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid rgba(16,185,129,0.2)' }}>
+            <div className="fm-hero-perks">
               <div>
-                <div style={{ fontWeight: '800', fontSize: '1.05rem', color: '#064e3b' }}>10 Mins</div>
-                <div style={{ fontSize: '0.72rem', color: '#475569' }}>Fast Delivery</div>
+                <div style={{ fontWeight: '800', fontSize: 'clamp(0.9rem, 2.8vw, 1.05rem)', color: '#064e3b' }}>10 Mins</div>
+                <div style={{ fontSize: '0.7rem', color: '#475569' }}>Fast Delivery</div>
               </div>
-              <div style={{ borderLeft: '1px solid rgba(16,185,129,0.2)' }} />
               <div>
-                <div style={{ fontWeight: '800', fontSize: '1.05rem', color: '#064e3b' }}>100% Pure</div>
-                <div style={{ fontSize: '0.72rem', color: '#475569' }}>A2 Certified</div>
+                <div style={{ fontWeight: '800', fontSize: 'clamp(0.9rem, 2.8vw, 1.05rem)', color: '#064e3b' }}>100% Pure</div>
+                <div style={{ fontSize: '0.7rem', color: '#475569' }}>A2 Certified</div>
               </div>
-              <div style={{ borderLeft: '1px solid rgba(16,185,129,0.2)' }} />
               <div>
-                <div style={{ fontWeight: '800', fontSize: '1.05rem', color: '#064e3b' }}>Zero Extra</div>
-                <div style={{ fontSize: '0.72rem', color: '#475569' }}>Free delivery &gt;₹199</div>
+                <div style={{ fontWeight: '800', fontSize: 'clamp(0.9rem, 2.8vw, 1.05rem)', color: '#064e3b' }}>Zero Extra</div>
+                <div style={{ fontSize: '0.7rem', color: '#475569' }}>Free &gt;₹199</div>
               </div>
             </div>
           </motion.div>
 
-          {/* Right Visual Floating Card */}
+          {/* Right Visual Floating Card (Horizontal compact strip on mobile, full card on desktop) */}
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.4 }}
-            style={{ position: 'relative', display: 'flex', justifyContent: 'center' }}
+            className="fm-spotlight-wrap"
           >
-            <div style={{
-              background: '#ffffff',
-              borderRadius: '20px',
-              padding: '1.15rem',
-              boxShadow: '0 12px 28px rgba(5, 150, 105, 0.1)',
-              border: '1px solid rgba(255,255,255,0.85)',
-              width: '100%',
-              maxWidth: '360px',
-              position: 'relative'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.65rem' }}>
-                <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#059669', background: '#ecfdf5', padding: '0.2rem 0.5rem', borderRadius: '9999px' }}>
+            <div className="fm-spotlight-card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.55rem' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: '700', color: '#059669', background: '#ecfdf5', padding: '0.18rem 0.48rem', borderRadius: '9999px' }}>
                   🔥 Farm Harvested
                 </span>
-                <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Verified Fresh</span>
+                <span style={{ fontSize: '0.68rem', color: '#94a3b8' }}>Verified Fresh</span>
               </div>
 
-              <div style={{ height: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', borderRadius: '12px', marginBottom: '0.75rem' }}>
-                <img
-                  src={assetUrl('/image/spinach.png')}
-                  alt="Organic Harvest"
-                  style={{ maxHeight: '125px', objectFit: 'contain', filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.08))' }}
-                  onError={(e) => { e.target.onerror = null; e.target.src = assetUrl('/image/freshmart-logo.svg'); }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h3 style={{ fontSize: '1rem', fontWeight: '800', color: '#0f172a' }}>Organic Spinach & Greens</h3>
-                  <p style={{ fontSize: '0.72rem', color: '#64748b' }}>Harvested 5:00 AM • Nashik</p>
+              <div className="fm-spotlight-body">
+                <div className="fm-spotlight-media">
+                  <img
+                    src={assetUrl('/image/spinach.png')}
+                    alt="Organic Harvest"
+                    style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.08))' }}
+                    onError={(e) => { e.target.onerror = null; e.target.src = assetUrl('/image/freshmart-logo.svg'); }}
+                  />
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#059669' }}>₹35</div>
-                  <div style={{ fontSize: '0.72rem', color: '#94a3b8', textDecoration: 'line-through' }}>₹48</div>
+
+                <div className="fm-spotlight-info">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <h3 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#0f172a', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Organic Spinach &amp; Greens</h3>
+                      <p style={{ fontSize: '0.72rem', color: '#64748b', margin: 0 }}>Harvested 5:00 AM • Nashik</p>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ fontSize: '1.08rem', fontWeight: '800', color: '#059669', lineHeight: 1.1 }}>₹35</div>
+                      <div style={{ fontSize: '0.7rem', color: '#94a3b8', textDecoration: 'line-through' }}>₹48</div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addToCart(FALLBACK_PRODUCTS[0], 1);
+                      setIsCartOpen(true);
+                    }}
+                    className="btn btn-primary"
+                    style={{ width: '100%', marginTop: '0.6rem', padding: '0.48rem', fontSize: '0.82rem' }}
+                  >
+                    Quick Add to Basket
+                  </button>
                 </div>
               </div>
-
-              <button
-                onClick={() => {
-                  addToCart(FALLBACK_PRODUCTS[0], 1);
-                  setIsCartOpen(true);
-                }}
-                className="btn btn-primary"
-                style={{ width: '100%', marginTop: '0.75rem', padding: '0.55rem', fontSize: '0.85rem' }}
-              >
-                Quick Add to Basket
-              </button>
             </div>
           </motion.div>
 
@@ -362,7 +358,7 @@ function AppContent() {
       </section>
 
       {/* Main Catalog Section */}
-      <main id="catalog-section" className="container" style={{ flex: 1, padding: '1.75rem 1.25rem 2.5rem 1.25rem' }}>
+      <main id="catalog-section" className="container fm-catalog-main">
         
         {/* Curated Special Rows (Daily Fresh, Trending Items, Daily Offers) */}
         {activeCategory === 'all' && !searchQuery && (
@@ -499,27 +495,29 @@ function AppContent() {
         </div>
       </section>
 
-      {/* Footer (Compact & Neat) */}
-      <footer style={{ background: '#0f172a', color: '#94a3b8', padding: '1.75rem 0 1.25rem 0', marginTop: 'auto' }}>
-        <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1.5rem', alignItems: 'center' }}>
+      {/* Footer (Compact, Responsive & FAB-safe) */}
+      <footer className="fm-footer">
+        <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+          <div className="fm-footer-row">
             <div>
-              <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'white', marginBottom: '0.2rem' }}>
+              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: 'white', marginBottom: '0.2rem' }}>
                 Fresh<span style={{ color: '#10b981' }}>Mart</span>
               </div>
-              <p style={{ fontSize: '0.78rem', maxWidth: '300px', lineHeight: 1.4, margin: 0 }}>
-                Hyperlocal fresh produce & organic grocery network.
+              <p style={{ fontSize: '0.76rem', maxWidth: '300px', lineHeight: 1.4, margin: 0 }}>
+                Hyperlocal fresh produce &amp; organic grocery network.
               </p>
             </div>
 
-            <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.8rem' }}>
+            <div className="fm-footer-links">
               <a href="#catalog-section" style={{ color: '#94a3b8', textDecoration: 'none' }}>Catalog</a>
               <span onClick={() => setShowRecipes(true)} style={{ cursor: 'pointer', color: '#94a3b8' }}>90+ Recipes</span>
               <span onClick={() => setShowTracking(true)} style={{ cursor: 'pointer', color: '#94a3b8' }}>Live Tracking</span>
-              <span onClick={() => setShowAdmin(true)} style={{ color: '#10b981', cursor: 'pointer', fontWeight: '700' }}>Admin ERP ↗</span>
+              {user?.role === 'admin' && (
+                <span onClick={() => setShowAdmin(true)} style={{ color: '#10b981', cursor: 'pointer', fontWeight: '700' }}>Admin ERP ↗</span>
+              )}
             </div>
 
-            <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+            <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
               Helpline: +91 (22) 8000-FRESH • 6:00 AM – 11:30 PM
             </div>
           </div>

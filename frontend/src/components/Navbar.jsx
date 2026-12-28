@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShoppingBag, Search, MapPin, Zap, User, Clock, Heart, Sparkles, X, ChevronRight, Shield } from 'lucide-react';
+import { ShoppingBag, Search, MapPin, Zap, User, Clock, Sparkles, X, ChevronRight, Shield, Menu, LogOut, Trash2, ChevronDown } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { apiUrl } from '../config/runtime';
@@ -11,6 +11,8 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [userLocation, setUserLocation] = useState('Powai, Mumbai (400076)');
 
   const handleDeleteAccount = async () => {
@@ -51,46 +53,46 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
     <>
       <header className="sticky top-0 z-40 glass-nav" style={{ position: 'sticky', top: 0, zIndex: 50 }}>
         {/* Top Notice Bar */}
-        <div style={{ background: 'linear-gradient(90deg, #059669, #10b981)', color: 'white', padding: '0.28rem 1rem', fontSize: '0.78rem', textAlign: 'center', fontWeight: '600' }}>
-          ⚡ Lightning Delivery in <strong>10 Minutes</strong> • Code <span style={{ background: '#f59e0b', padding: '0.1rem 0.4rem', borderRadius: '4px', color: '#111827', fontWeight: '800' }}>FRESH50</span> for 50% OFF!
+        <div className="fm-notice-bar">
+          ⚡ 10-Min Delivery • Code <span style={{ background: '#f59e0b', padding: '0.08rem 0.35rem', borderRadius: '4px', color: '#111827', fontWeight: '800' }}>FRESH50</span> for 50% OFF!
         </div>
 
-        {/* Main Header (Wraps cleanly on small phones) */}
+        {/* Main Header (Responsive across phones, tablets & desktop) */}
         <div className="container nav-main-row">
           
-          {/* Logo & Delivery Tag */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flexShrink: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }} onClick={() => setActiveCategory('all')}>
-              <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'linear-gradient(135deg, #10b981, #047857)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', boxShadow: '0 3px 10px rgba(16, 185, 129, 0.35)' }}>
-                <Zap size={19} fill="white" />
+          {/* Left: Logo & Location */}
+          <div className="fm-nav-brand-group">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', flexShrink: 0 }} onClick={() => setActiveCategory('all')}>
+              <div style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'linear-gradient(135deg, #10b981, #047857)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', boxShadow: '0 3px 10px rgba(16, 185, 129, 0.35)' }}>
+                <Zap size={18} fill="white" />
               </div>
               <div>
-                <span style={{ fontSize: '1.25rem', fontWeight: '800', letterSpacing: '-0.03em', color: '#0f172a', lineHeight: 1 }}>
+                <span style={{ fontSize: '1.15rem', fontWeight: '800', letterSpacing: '-0.03em', color: '#0f172a', lineHeight: 1 }}>
                   Fresh<span style={{ color: '#10b981' }}>Mart</span>
                 </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.68rem', color: '#10b981', fontWeight: '700', textTransform: 'uppercase', lineHeight: 1 }}>
-                  <Clock size={11} /> 10-Min
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem', fontSize: '0.64rem', color: '#10b981', fontWeight: '700', textTransform: 'uppercase', lineHeight: 1 }}>
+                  <Clock size={10} /> 10-Min
                 </div>
               </div>
             </div>
 
             {/* Delivery Location Selector */}
-            <div 
+            <div
               onClick={() => setShowLocationModal(true)}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: '#f1f5f9', padding: '0.3rem 0.65rem', borderRadius: '9999px', cursor: 'pointer', transition: 'all 0.2s ease', border: '1px solid #e2e8f0' }}
+              className="fm-nav-location"
               title="Change Delivery Location"
             >
-              <MapPin size={14} color="#10b981" />
-              <div style={{ fontSize: '0.75rem', maxWidth: '140px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <MapPin size={13} color="#10b981" style={{ flexShrink: 0 }} />
+              <div className="fm-nav-location-text">
                 <span style={{ fontWeight: '700', color: '#1e293b' }}>To: </span>
                 <span style={{ color: '#64748b' }}>{userLocation}</span>
               </div>
             </div>
           </div>
 
-          {/* Quick Search Bar */}
-          <div style={{ flex: '1', maxWidth: '420px', position: 'relative', minWidth: '180px' }}>
-            <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)' }} />
+          {/* Search Bar (Full row on phones/tablets, inline on desktop) */}
+          <div className="fm-nav-search">
+            <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
             <input
               type="text"
               placeholder="Search vegetables, fruits, dairy..."
@@ -98,7 +100,7 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
               onChange={handleSearchChange}
               style={{
                 width: '100%',
-                padding: '0.45rem 0.85rem 0.45rem 2.35rem',
+                padding: '0.48rem 2rem 0.48rem 2.3rem',
                 borderRadius: '9999px',
                 border: '1.5px solid #e2e8f0',
                 background: '#f8fafc',
@@ -119,6 +121,8 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
             />
             {searchTerm && (
               <button
+                type="button"
+                aria-label="Clear search"
                 onClick={() => { setSearchTerm(''); onSearch(''); }}
                 style={{ position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8' }}
               >
@@ -127,25 +131,27 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
             )}
           </div>
 
-          {/* Right Action Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+          {/* Right Actions */}
+          <div className="fm-nav-actions">
             
-            {/* AI Chatbot Header Button */}
+            {/* Desktop Action Controls */}
             <button
+              type="button"
               onClick={onOpenChat}
+              className="fm-desktop-only"
               style={{
                 background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
                 color: '#ffffff',
                 border: 'none',
-                padding: '0.42rem 0.85rem',
+                padding: '0.42rem 0.8rem',
                 borderRadius: '8px',
-                display: 'flex',
                 alignItems: 'center',
-                gap: '0.4rem',
-                fontSize: '0.8rem',
+                gap: '0.35rem',
+                fontSize: '0.78rem',
                 fontWeight: '700',
                 cursor: 'pointer',
-                boxShadow: '0 3px 10px rgba(16, 185, 129, 0.3)'
+                boxShadow: '0 3px 10px rgba(16, 185, 129, 0.3)',
+                whiteSpace: 'nowrap',
               }}
               title="Open AI Chef & Grocery Assistant"
             >
@@ -153,22 +159,23 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
               <span>AI ChatBot</span>
             </button>
 
-            {/* Admin ERP Button */}
             {isAdmin && (
               <button
+                type="button"
                 onClick={onOpenAdmin}
+                className="fm-desktop-only"
                 style={{
                   background: '#0f172a',
                   color: '#34d399',
                   border: '1px solid #059669',
-                  padding: '0.4rem 0.75rem',
+                  padding: '0.4rem 0.7rem',
                   borderRadius: '8px',
-                  display: 'flex',
                   alignItems: 'center',
                   gap: '0.35rem',
                   fontSize: '0.78rem',
                   fontWeight: '700',
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 <Shield size={14} />
@@ -176,65 +183,111 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
               </button>
             )}
 
-            {/* Recipes Modal Button */}
             <button
+              type="button"
               onClick={onOpenRecipes}
-              className="btn btn-outline"
-              style={{ padding: '0.42rem 0.75rem', fontSize: '0.8rem', borderRadius: '8px' }}
+              className="btn btn-outline fm-desktop-only"
+              style={{ padding: '0.42rem 0.7rem', fontSize: '0.78rem', borderRadius: '8px', whiteSpace: 'nowrap' }}
             >
               <Sparkles size={14} color="#f59e0b" />
               <span>Recipes</span>
             </button>
 
-            {/* Live GPS Order Tracking Button */}
             <button
+              type="button"
               onClick={onOpenTracking}
-              className="btn btn-outline"
-              style={{ padding: '0.42rem 0.75rem', fontSize: '0.8rem', borderRadius: '8px' }}
+              className="btn btn-outline fm-desktop-only"
+              style={{ padding: '0.42rem 0.7rem', fontSize: '0.78rem', borderRadius: '8px', whiteSpace: 'nowrap' }}
             >
               <Clock size={14} color="#0284c7" />
               <span>Track Orders</span>
             </button>
 
-            {/* User Profile / Login */}
             {user ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#1e293b' }}>
-                  Hi, {user.name?.split(' ')[0] || 'User'}
-                </span>
-                <button
-                  onClick={logout}
-                  style={{ background: '#fee2e2', border: 'none', padding: '0.35rem 0.6rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.75rem', color: '#ef4444', fontWeight: '700' }}
-                >
-                  Logout
-                </button>
+              <div className="fm-desktop-only" style={{ position: 'relative' }}>
                 <button
                   type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '0.35rem 0.55rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.72rem', color: '#475569', fontWeight: '700' }}
-                  title="Delete my account"
+                  onClick={() => setAccountMenuOpen((prev) => !prev)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    padding: '0.4rem 0.65rem',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#0f172a',
+                    fontSize: '0.78rem',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
                 >
-                  Delete my account
+                  <User size={14} color="#059669" />
+                  <span>{user.name?.split(' ')[0] || 'Account'}</span>
+                  <ChevronDown size={13} color="#64748b" />
                 </button>
+                {accountMenuOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 'calc(100% + 6px)',
+                      right: 0,
+                      width: '210px',
+                      background: '#ffffff',
+                      borderRadius: '12px',
+                      border: '1px solid #e2e8f0',
+                      boxShadow: '0 14px 30px -6px rgba(15, 23, 42, 0.2)',
+                      padding: '0.45rem',
+                      zIndex: 80,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.25rem',
+                    }}
+                  >
+                    <div style={{ padding: '0.4rem 0.55rem', borderBottom: '1px solid #f1f5f9', fontSize: '0.75rem', color: '#475569' }}>
+                      <strong style={{ color: '#0f172a', display: 'block' }}>{user.name || 'Member'}</strong>
+                      <span style={{ textTransform: 'uppercase', fontSize: '0.66rem', color: '#059669', fontWeight: '700' }}>{user.role || 'user'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setAccountMenuOpen(false); logout(); }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.45rem 0.55rem', borderRadius: '8px', border: 'none', background: 'transparent', color: '#dc2626', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer', textAlign: 'left' }}
+                    >
+                      <LogOut size={14} />
+                      <span>Logout</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setAccountMenuOpen(false); setShowDeleteConfirm(true); }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.45rem 0.55rem', borderRadius: '8px', border: 'none', background: 'transparent', color: '#64748b', fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer', textAlign: 'left' }}
+                    >
+                      <Trash2 size={14} />
+                      <span>Delete my account</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <button
+                type="button"
                 onClick={onOpenAuth}
-                className="btn btn-outline"
-                style={{ padding: '0.42rem 0.75rem', fontSize: '0.8rem', borderRadius: '8px' }}
+                className="btn btn-outline fm-desktop-only"
+                style={{ padding: '0.42rem 0.75rem', fontSize: '0.78rem', borderRadius: '8px' }}
               >
                 <User size={14} />
                 <span>Sign In</span>
               </button>
             )}
 
-            {/* Cart Button */}
+            {/* Cart Button (Always visible across all devices) */}
             <button
+              type="button"
               onClick={() => setIsCartOpen(true)}
               className="btn btn-primary"
-              style={{ padding: '0.45rem 0.95rem', borderRadius: '8px', fontSize: '0.85rem' }}
+              style={{ padding: '0.42rem 0.75rem', borderRadius: '10px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
             >
-              <ShoppingBag size={16} />
+              <ShoppingBag size={15} />
               <span>Cart</span>
               {totalItems > 0 && (
                 <span
@@ -242,38 +295,148 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
                     background: '#f59e0b',
                     color: '#111827',
                     fontWeight: '800',
-                    fontSize: '0.72rem',
+                    fontSize: '0.7rem',
                     borderRadius: '9999px',
-                    padding: '0.1rem 0.4rem',
-                    marginLeft: '0.25rem',
+                    padding: '0.08rem 0.38rem',
+                    marginLeft: '0.15rem',
                   }}
                 >
                   {totalItems}
                 </span>
               )}
             </button>
+
+            {/* Mobile & Tablet Menu Toggle */}
+            <button
+              type="button"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className="btn btn-outline fm-mobile-only"
+              style={{ padding: '0.42rem 0.55rem', borderRadius: '10px', minWidth: '38px' }}
+            >
+              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
           </div>
         </div>
 
+        {/* Mobile / Tablet Slide-Down Menu Drawer */}
+        {mobileMenuOpen && (
+          <div className="fm-mobile-drawer fm-mobile-only">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '0.5rem', borderBottom: '1px solid #f1f5f9' }}>
+              <div>
+                <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#0f172a' }}>
+                  {user ? `Hi, ${user.name || 'Member'}` : 'Welcome to FreshMart'}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                  Delivering to {userLocation}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setMobileMenuOpen(false); setShowLocationModal(true); }}
+                style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', borderRadius: '8px', padding: '0.32rem 0.6rem', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer' }}
+              >
+                Change Area
+              </button>
+            </div>
+
+            <div className="fm-mobile-drawer-grid">
+              <button
+                type="button"
+                onClick={() => { setMobileMenuOpen(false); onOpenChat(); }}
+                className="btn btn-primary"
+                style={{ padding: '0.55rem 0.65rem', fontSize: '0.8rem', borderRadius: '10px' }}
+              >
+                <Sparkles size={14} color="#fef08a" />
+                <span>AI ChatBot</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setMobileMenuOpen(false); onOpenTracking(); }}
+                className="btn btn-outline"
+                style={{ padding: '0.55rem 0.65rem', fontSize: '0.8rem', borderRadius: '10px' }}
+              >
+                <Clock size={14} color="#0284c7" />
+                <span>Track Orders</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setMobileMenuOpen(false); onOpenRecipes(); }}
+                className="btn btn-outline"
+                style={{ padding: '0.55rem 0.65rem', fontSize: '0.8rem', borderRadius: '10px' }}
+              >
+                <Sparkles size={14} color="#f59e0b" />
+                <span>90+ Recipes</span>
+              </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => { setMobileMenuOpen(false); onOpenAdmin(); }}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', padding: '0.55rem 0.65rem', borderRadius: '10px', border: '1px solid #059669', background: '#0f172a', color: '#34d399', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
+                >
+                  <Shield size={14} />
+                  <span>Admin ERP</span>
+                </button>
+              )}
+            </div>
+
+            {user ? (
+              <div style={{ display: 'flex', gap: '0.5rem', paddingTop: '0.35rem', borderTop: '1px solid #f1f5f9' }}>
+                <button
+                  type="button"
+                  onClick={() => { setMobileMenuOpen(false); logout(); }}
+                  style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.5rem', borderRadius: '8px', border: 'none', background: '#fee2e2', color: '#dc2626', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer' }}
+                >
+                  <LogOut size={14} />
+                  <span>Logout</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMobileMenuOpen(false); setShowDeleteConfirm(true); }}
+                  style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#475569', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer' }}
+                >
+                  <Trash2 size={14} />
+                  <span>Delete Account</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => { setMobileMenuOpen(false); onOpenAuth(); }}
+                className="btn btn-outline"
+                style={{ width: '100%', padding: '0.55rem', fontSize: '0.84rem' }}
+              >
+                <User size={15} />
+                <span>Sign In / Register</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Compact Category Filter Bar */}
-        <div style={{ background: '#ffffff', borderTop: '1px solid #f1f5f9', borderBottom: '1px solid #f1f5f9', padding: '0.35rem 0' }}>
-          <div className="container" style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto' }}>
+        <div className="fm-category-strip">
+          <div className="container fm-category-scroll">
             {categories.map((cat) => {
               const active = activeCategory === cat.id;
               return (
                 <button
                   key={cat.id}
+                  type="button"
                   onClick={() => setActiveCategory(cat.id)}
                   style={{
-                    padding: '0.3rem 0.75rem',
+                    padding: '0.32rem 0.78rem',
                     borderRadius: '9999px',
                     border: active ? '1.5px solid #10b981' : '1px solid #e2e8f0',
                     background: active ? '#ecfdf5' : '#ffffff',
                     color: active ? '#059669' : '#475569',
                     fontWeight: active ? '700' : '500',
-                    fontSize: '0.8rem',
+                    fontSize: '0.78rem',
                     whiteSpace: 'nowrap',
                     cursor: 'pointer',
+                    flexShrink: 0,
                     transition: 'all 0.15s ease',
                   }}
                 >

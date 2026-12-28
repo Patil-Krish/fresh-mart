@@ -191,95 +191,109 @@ export default function AdminPortal({ isOpen, onClose }) {
 
   // AUTHORIZED ADMIN ERP PORTAL VIEW
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', background: '#0f172a', color: '#f8fafc', overflow: 'hidden' }}>
+    <div className="fm-admin-shell">
       
-      {/* Admin Sidebar Navigation */}
-      <div style={{ width: '260px', background: '#1e293b', borderRight: '1px solid #334155', display: 'flex', flexDirection: 'column', padding: '1.5rem 1rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0 0.5rem 1.5rem 0.5rem', borderBottom: '1px solid #334155', marginBottom: '1.5rem' }}>
-          <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: '800' }}>
-            FM
+      {/* Admin Sidebar / Mobile Header Navigation */}
+      <div className="fm-admin-sidebar">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', paddingBottom: '0.5rem', borderBottom: '1px solid #334155' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <div style={{ width: '34px', height: '34px', borderRadius: '8px', background: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: '800', flexShrink: 0 }}>
+              FM
+            </div>
+            <div>
+              <h3 style={{ fontSize: '1.02rem', fontWeight: '800', color: '#ffffff', margin: 0 }}>Admin Control</h3>
+              <span style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: '700' }}>STORE ERP v2.0</span>
+            </div>
           </div>
-          <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: '800', color: '#ffffff' }}>Admin Control</h3>
-            <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: '700' }}>STORE ERP v2.0</span>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="fm-mobile-only"
+            style={{ background: '#334155', border: 'none', borderRadius: '8px', padding: '0.38rem 0.6rem', color: '#f8fafc', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer' }}
+          >
+            Back
+          </button>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', flex: 1 }}>
+        <div className="fm-admin-tabs">
           <button
+            type="button"
             onClick={() => setActiveTab('orders')}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '0.75rem',
-              padding: '0.75rem 1rem',
-              borderRadius: '12px',
+              gap: '0.55rem',
+              padding: '0.58rem 0.85rem',
+              borderRadius: '10px',
               border: 'none',
               background: activeTab === 'orders' ? '#10b981' : 'transparent',
               color: activeTab === 'orders' ? '#ffffff' : '#94a3b8',
               fontWeight: '700',
-              fontSize: '0.9rem',
+              fontSize: '0.84rem',
               cursor: 'pointer',
               textAlign: 'left',
               transition: 'all 0.2s'
             }}
           >
-            <ShoppingBag size={18} />
+            <ShoppingBag size={16} />
             <span>Orders Dispatch</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('products')}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '0.75rem',
-              padding: '0.75rem 1rem',
-              borderRadius: '12px',
+              gap: '0.55rem',
+              padding: '0.58rem 0.85rem',
+              borderRadius: '10px',
               border: 'none',
               background: activeTab === 'products' ? '#10b981' : 'transparent',
               color: activeTab === 'products' ? '#ffffff' : '#94a3b8',
               fontWeight: '700',
-              fontSize: '0.9rem',
+              fontSize: '0.84rem',
               cursor: 'pointer',
               textAlign: 'left',
               transition: 'all 0.2s'
             }}
           >
-            <Package size={18} />
+            <Package size={16} />
             <span>Product Catalog</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('metrics')}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '0.75rem',
-              padding: '0.75rem 1rem',
-              borderRadius: '12px',
+              gap: '0.55rem',
+              padding: '0.58rem 0.85rem',
+              borderRadius: '10px',
               border: 'none',
               background: activeTab === 'metrics' ? '#10b981' : 'transparent',
               color: activeTab === 'metrics' ? '#ffffff' : '#94a3b8',
               fontWeight: '700',
-              fontSize: '0.9rem',
+              fontSize: '0.84rem',
               cursor: 'pointer',
               textAlign: 'left',
               transition: 'all 0.2s'
             }}
           >
-            <TrendingUp size={18} />
-            <span>Metrics & System</span>
+            <TrendingUp size={16} />
+            <span>Metrics &amp; System</span>
           </button>
         </div>
 
-        {/* User Identity info & Exit */}
-        <div style={{ paddingTop: '1rem', borderTop: '1px solid #334155' }}>
+        {/* User Identity info & Exit (Desktop sidebar footer) */}
+        <div className="fm-desktop-only" style={{ paddingTop: '1rem', borderTop: '1px solid #334155', flexDirection: 'column', alignItems: 'stretch', width: '100%' }}>
           <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '0.25rem' }}>Logged in as Admin</div>
           <div style={{ fontSize: '0.85rem', fontWeight: '700', color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: '0.75rem' }}>
             {user?.email || 'Administrator'}
           </div>
           <button
+            type="button"
             onClick={onClose}
             style={{
               width: '100%',
@@ -304,32 +318,34 @@ export default function AdminPortal({ isOpen, onClose }) {
       </div>
 
       {/* Admin Content Area */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#0f172a', overflow: 'hidden' }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#0f172a', overflow: 'hidden', minWidth: 0 }}>
         
         {/* Top Navbar */}
-        <div style={{ padding: '1rem 2rem', background: '#1e293b', borderBottom: '1px solid #334155', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="fm-admin-topbar">
           <div>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#ffffff' }}>
+            <h2 style={{ fontSize: 'clamp(1rem, 3vw, 1.25rem)', fontWeight: '800', color: '#ffffff', margin: 0 }}>
               {activeTab === 'orders' && 'Real-Time Order Lifecycle & Dispatch'}
               {activeTab === 'products' && 'Inventory & Product Catalog'}
               {activeTab === 'metrics' && 'Business Analytics & Database Health'}
             </h2>
-            <p style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Verified Administrator Session Active</p>
+            <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: 0 }}>Verified Administrator Session Active</p>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
             <button
+              type="button"
               onClick={loadAdminData}
               className="btn btn-outline"
-              style={{ background: '#334155', border: 'none', color: 'white', padding: '0.45rem 0.85rem', fontSize: '0.8rem' }}
+              style={{ background: '#334155', border: 'none', color: 'white', padding: '0.45rem 0.8rem', fontSize: '0.78rem' }}
             >
               <RefreshCw size={14} />
               <span>Refresh</span>
             </button>
 
             <button
+              type="button"
               onClick={onClose}
-              style={{ background: '#334155', border: 'none', borderRadius: '50%', width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', cursor: 'pointer' }}
+              style={{ background: '#334155', border: 'none', borderRadius: '50%', width: '34px', height: '34px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', cursor: 'pointer' }}
             >
               <X size={18} />
             </button>
@@ -337,7 +353,7 @@ export default function AdminPortal({ isOpen, onClose }) {
         </div>
 
         {/* Dynamic Tab Body */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '2rem' }}>
+        <div className="fm-admin-body">
           {loadError && (
             <div style={{ background: 'rgba(220, 38, 38, 0.16)', border: '1px solid rgba(248, 113, 113, 0.45)', color: '#fecaca', padding: '0.75rem 1rem', borderRadius: '10px', marginBottom: '1.25rem', fontSize: '0.85rem', fontWeight: '600' }}>
               {loadError}
@@ -448,8 +464,8 @@ export default function AdminPortal({ isOpen, onClose }) {
           {/* TAB 2: PRODUCTS */}
           {activeTab === 'products' && (
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
-                <div style={{ position: 'relative', width: '320px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div style={{ position: 'relative', width: '100%', maxWidth: '340px' }}>
                   <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)' }} />
                   <input
                     type="text"
@@ -518,8 +534,8 @@ export default function AdminPortal({ isOpen, onClose }) {
               )}
 
               {/* Product Inventory Table */}
-              <div style={{ background: '#1e293b', borderRadius: '16px', overflow: 'hidden', border: '1px solid #334155' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+              <div className="fm-table-wrap" style={{ background: '#1e293b', borderRadius: '16px', border: '1px solid #334155' }}>
+                <table style={{ width: '100%', minWidth: '560px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ background: '#0f172a', borderBottom: '1px solid #334155', color: '#94a3b8' }}>
                       <th style={{ padding: '0.85rem 1rem' }}>Product</th>

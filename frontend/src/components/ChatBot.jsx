@@ -758,8 +758,8 @@ export default function ChatBot({ onOpenRecipe, onOpenTracking, isOpen: controll
       >
         {!isOpen && !isMobile && (
           <div
+            className="fm-chatbot-label"
             style={{
-              display: 'flex',
               alignItems: 'center',
               gap: '8px',
               backgroundColor: '#0f172a',

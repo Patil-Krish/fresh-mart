@@ -103,34 +103,34 @@ export default function RecipeModal({ isOpen, onClose }) {
   ];
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15, 23, 42, 0.7)', backdropFilter: 'blur(6px)', padding: '1rem' }}>
-      <div style={{ background: '#ffffff', borderRadius: '24px', width: '100%', maxWidth: '960px', height: '90vh', maxHeight: '720px', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.3)' }}>
+    <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15, 23, 42, 0.7)', backdropFilter: 'blur(6px)', padding: '0.65rem' }}>
+      <div className="fm-recipe-modal">
         
         {/* Modal Header */}
-        <div style={{ padding: '1.25rem 1.75rem', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f8fafc' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <div style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)', padding: '0.6rem', borderRadius: '12px', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 10px rgba(245, 158, 11, 0.3)' }}>
-              <ChefHat size={24} />
+        <div style={{ padding: '0.95rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f8fafc', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+            <div style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)', padding: '0.55rem', borderRadius: '12px', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 10px rgba(245, 158, 11, 0.3)', flexShrink: 0 }}>
+              <ChefHat size={20} />
             </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <h2 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#0f172a' }}>FreshMart AI Recipe Studio</h2>
-                <span style={{ background: '#ecfdf5', color: '#059669', fontSize: '0.75rem', fontWeight: '800', padding: '0.2rem 0.5rem', borderRadius: '9999px', border: '1px solid #a7f3d0' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <h2 style={{ fontSize: 'clamp(1rem, 3.4vw, 1.35rem)', fontWeight: '800', color: '#0f172a', margin: 0 }}>FreshMart AI Recipe Studio</h2>
+                <span style={{ background: '#ecfdf5', color: '#059669', fontSize: '0.7rem', fontWeight: '800', padding: '0.16rem 0.45rem', borderRadius: '9999px', border: '1px solid #a7f3d0', whiteSpace: 'nowrap' }}>
                   {RECIPES.length}+ Chef Recipes
                 </span>
               </div>
-              <p style={{ fontSize: '0.825rem', color: '#64748b' }}>Cook fresh organic meals with 1-click grocery cart additions</p>
+              <p style={{ fontSize: '0.78rem', color: '#64748b', margin: 0 }}>Cook fresh organic meals with 1-click grocery cart additions</p>
             </div>
           </div>
 
-          <button onClick={onClose} style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '38px', height: '38px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', transition: 'all 0.2s' }}>
-            <X size={20} color="#64748b" />
+          <button onClick={onClose} style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}>
+            <X size={18} color="#64748b" />
           </button>
         </div>
 
         {/* Category Tabs & Quick Search */}
-        <div style={{ padding: '0.75rem 1.75rem', background: '#ffffff', borderBottom: '1px solid #f1f5f9', display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', flex: 1, paddingBottom: '0.2rem' }}>
+        <div style={{ padding: '0.65rem 1.25rem', background: '#ffffff', borderBottom: '1px solid #f1f5f9', display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+          <div className="fm-category-scroll" style={{ flex: '1 1 240px', paddingBottom: '0.1rem' }}>
             {categories.map((c) => {
               const active = recipeCategory === c.id;
               return (
@@ -155,7 +155,7 @@ export default function RecipeModal({ isOpen, onClose }) {
             })}
           </div>
 
-          <div style={{ position: 'relative', width: '220px' }}>
+          <div style={{ position: 'relative', flex: '1 1 180px', maxWidth: '260px' }}>
             <Search size={15} color="#94a3b8" style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)' }} />
             <input
               type="text"
@@ -175,10 +175,10 @@ export default function RecipeModal({ isOpen, onClose }) {
         </div>
 
         {/* Modal Split View */}
-        <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+        <div className="fm-recipe-split">
           
-          {/* Left: Recipe List */}
-          <div style={{ width: '320px', borderRight: '1px solid #e2e8f0', overflowY: 'auto', padding: '0.85rem', background: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          {/* Left / Top: Recipe List */}
+          <div className="fm-recipe-list">
             {filteredRecipes.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '2rem 1rem', color: '#94a3b8', fontSize: '0.85rem' }}>
                 No recipes found matching "{searchQuery}"
@@ -189,6 +189,7 @@ export default function RecipeModal({ isOpen, onClose }) {
                 return (
                   <div
                     key={r.id}
+                    className="fm-recipe-item"
                     onClick={() => setSelectedRecipe(r)}
                     style={{
                       padding: '0.75rem 0.85rem',
@@ -224,20 +225,20 @@ export default function RecipeModal({ isOpen, onClose }) {
             )}
           </div>
 
-          {/* Right: Recipe Detail */}
+          {/* Right / Bottom: Recipe Detail */}
           {activeRecipe && (
-            <div style={{ flex: 1, overflowY: 'auto', padding: '1.75rem', background: '#ffffff' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '1.15rem 1.25rem', background: '#ffffff' }}>
               
               {/* Recipe Hero banner */}
-              <div style={{ display: 'flex', gap: '1.5rem', marginBottom: '1.5rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '1.15rem', marginBottom: '1.25rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
                 <img
                   src={getRecipeImg(activeRecipe)}
                   alt={activeRecipe.title}
-                  style={{ width: '140px', height: '140px', borderRadius: '18px', objectFit: 'cover', background: '#f8fafc', padding: '6px', border: '1px solid #e2e8f0', boxShadow: '0 8px 16px rgba(0,0,0,0.06)' }}
+                  style={{ width: '104px', height: '104px', borderRadius: '16px', objectFit: 'cover', background: '#f8fafc', padding: '4px', border: '1px solid #e2e8f0', boxShadow: '0 8px 16px rgba(0,0,0,0.06)', flexShrink: 0 }}
                   onError={(e) => { e.target.onerror = null; e.target.src = assetUrl('/image/freshmart-logo.svg'); }}
                 />
 
-                <div style={{ flex: 1, minWidth: '240px' }}>
+                <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                   <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
                     {activeRecipe.diet && activeRecipe.diet.map((tag) => (
                       <span key={tag} style={{ background: '#ecfdf5', color: '#047857', fontSize: '0.72rem', fontWeight: '700', padding: '0.2rem 0.55rem', borderRadius: '9999px', border: '1px solid #d1fae5' }}>
