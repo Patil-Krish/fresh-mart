@@ -28,6 +28,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install root dependencies
+        run: npm ci
+
       - name: Verify syntax and run core unit tests
         run: |
           npm run check
