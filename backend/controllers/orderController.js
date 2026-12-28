@@ -293,9 +293,15 @@ async function getOrderById(req, res, next) {
     }
 
     const fullAccess = canViewFullOrder(req, order);
+    if (!fullAccess) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: You can only view your own order"
+      });
+    }
     return res.json({
       success: true,
-      order: sanitizeOrderForClient(order, fullAccess)
+      order: sanitizeOrderForClient(order, true)
     });
   } catch (err) {
     next(err);

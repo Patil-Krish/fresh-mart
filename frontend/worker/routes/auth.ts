@@ -22,10 +22,26 @@ const ALLOWED_CLIENT_ACTIONS = new Set([
   "VIEW_PAGE",
 ]);
 
-export async function authenticateRequest(request: Request, env: Env): Promise<AuthPayload | null> {
-  const token = readBearerToken(request);
+export async function authenticateToken(token: string, env: Env): Promise<AuthPayload | null> {
   if (!token) return null;
-  return verifyAuthToken(token, env);
+  const payload = await verifyAuthToken(token, env);
+  if (!payload || !payload.id) return null;
+
+  const row = await withD1Retry(() =>
+    env.DB.prepare("SELECT id, role FROM users WHERE id = ?")
+      .bind(payload.id)
+      .first<{ id: string; role: string }>()
+  );
+  if (!row) return null;
+
+  return {
+    ...payload,
+    role: row.role || "user",
+  };
+}
+
+export async function authenticateRequest(request: Request, env: Env): Promise<AuthPayload | null> {
+  return authenticateToken(readBearerToken(request), env);
 }
 
 export async function requireAdminUser(

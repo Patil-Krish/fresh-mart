@@ -114,7 +114,9 @@ export default function CartDrawer({ onCheckoutSuccess }) {
     setGeocoding(true);
     setGeoMsg('');
     try {
-      const res = await fetch(apiUrl(`/api/geocode?q=${encodeURIComponent(deliveryAddress)}`));
+      const res = await fetch(apiUrl(`/api/geocode?q=${encodeURIComponent(deliveryAddress)}`), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
       const data = await res.json();
       if (res.ok && data.success) {
         setDestLat(Number(data.lat));

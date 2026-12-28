@@ -48,6 +48,18 @@ export function isSensitivePath(requestPath: string): boolean {
     normalized.includes("users.json") ||
     normalized.includes("orders.json") ||
     normalized.includes(".env") ||
+    normalized.includes(".dev.vars") ||
+    normalized.includes("/migrations") ||
+    normalized.includes("/worker") ||
+    normalized.includes("/cloudflare.config") ||
+    normalized.includes("/tsconfig") ||
+    normalized.includes(".oxlintrc") ||
+    normalized.includes("/.wrangler") ||
+    normalized.includes("/.cloudflare") ||
+    normalized.includes("/scripts") ||
+    normalized.includes("/test") ||
+    normalized.includes("/vendor") ||
+    normalized.includes("/readme") ||
     normalized.includes("/package.json") ||
     normalized.includes("/package-lock.json") ||
     normalized.includes("/.git") ||
@@ -76,6 +88,8 @@ export function jsonResponse(
 ): Response {
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store, private",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",

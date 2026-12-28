@@ -201,8 +201,10 @@ export default function OrderTrackingModal({ isOpen, onClose, targetOrderId }) {
       if (document.hidden) return;
       if (!isValidCoord(riderCoords[0], riderCoords[1]) || !isValidCoord(destinationCoords[0], destinationCoords[1])) return;
       try {
+        const routeToken = localStorage.getItem('freshmart_token') || localStorage.getItem('freshmartToken') || '';
         const res = await fetch(
-          apiUrl(`/api/route?fromLat=${riderCoords[0]}&fromLng=${riderCoords[1]}&toLat=${destinationCoords[0]}&toLng=${destinationCoords[1]}`)
+          apiUrl(`/api/route?fromLat=${riderCoords[0]}&fromLng=${riderCoords[1]}&toLat=${destinationCoords[0]}&toLng=${destinationCoords[1]}`),
+          { headers: routeToken ? { Authorization: `Bearer ${routeToken}` } : {} }
         );
         if (!res.ok) return;
         const data = await res.json();

@@ -92,9 +92,9 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
   }
 
   // Geo, Routing & Coupons
-  if (path === "/api/geocode" && method === "GET") return handleGeocode(request);
-  if (path === "/api/route" && method === "GET") return handleRoutePath(request);
-  if (path === "/api/coupons/validate" && method === "POST") return handleValidateCoupon(request);
+  if (path === "/api/geocode" && method === "GET") return handleGeocode(request, env);
+  if (path === "/api/route" && method === "GET") return handleRoutePath(request, env);
+  if (path === "/api/coupons/validate" && method === "POST") return handleValidateCoupon(request, env);
 
   // Order Routes
   if (path === "/api/orders") {

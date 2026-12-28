@@ -1,5 +1,5 @@
 import { computeOrderTotals } from "../coupons.ts";
-import { newObjectIdHex, randomHex, readBearerToken, verifyAuthToken } from "../crypto.ts";
+import { newObjectIdHex, randomHex, readBearerToken } from "../crypto.ts";
 import {
   mapOrderRow,
   recordActivity,
@@ -8,7 +8,7 @@ import {
   type OrderRow,
   type ProductRow,
 } from "../db.ts";
-import { authenticateRequest } from "./auth.ts";
+import { authenticateRequest, authenticateToken } from "./auth.ts";
 import { checkRateLimit, clientIp, DELIVERY_HUB, haversineKm, isValidCoord, jsonResponse, readJsonBody } from "../security.ts";
 
 function canViewFullOrder(
@@ -98,6 +98,9 @@ export async function handleCreateOrder(request: Request, env: Env, ctx: Executi
   }
 
   const user = await authenticateRequest(request, env);
+  if (!user) {
+    return jsonResponse({ success: false, message: "Authentication required. Please log in." }, 401);
+  }
   const body = await readJsonBody<{
     items?: Array<{ productId?: string; name?: string; quantity?: number }>;
     customerName?: string;
@@ -112,8 +115,8 @@ export async function handleCreateOrder(request: Request, env: Env, ctx: Executi
     clientOrderKey?: string;
   }>(request);
 
-  const userId = user ? user.id : "guest";
-  const userEmail = user ? user.email : "guest@freshmart.com";
+  const userId = user.id;
+  const userEmail = user.email || "";
   const rawKey = request.headers.get("Idempotency-Key") || body?.clientOrderKey || "";
   const clientOrderKey = String(rawKey).trim().slice(0, 80);
 
@@ -400,6 +403,10 @@ export async function handleGetUserOrders(request: Request, env: Env): Promise<R
 
 export async function handleGetOrderById(orderId: string, request: Request, env: Env): Promise<Response> {
   const user = await authenticateRequest(request, env);
+  if (!user) {
+    return jsonResponse({ success: false, message: "Authentication required. Please log in." }, 401);
+  }
+
   const row = await withD1Retry(() =>
     env.DB.prepare("SELECT * FROM orders WHERE order_id = ?").bind(orderId).first<OrderRow>()
   );
@@ -408,8 +415,11 @@ export async function handleGetOrderById(orderId: string, request: Request, env:
   }
 
   const mapped = mapOrderRow(row);
-  const fullAccess = canViewFullOrder(user, mapped);
-  return jsonResponse({ success: true, order: sanitizeOrderForClient(mapped, fullAccess) });
+  if (!canViewFullOrder(user, mapped)) {
+    return jsonResponse({ success: false, message: "Forbidden: You can only view your own order" }, 403);
+  }
+
+  return jsonResponse({ success: true, order: sanitizeOrderForClient(mapped, true) });
 }
 
 export async function handleUpdateRiderLocation(
@@ -520,7 +530,7 @@ export async function handleOrderStream(orderId: string, request: Request, env: 
   const url = new URL(request.url);
   const headerToken = readBearerToken(request);
   const queryToken = String(url.searchParams.get("token") || "").trim();
-  const user = await verifyAuthToken(headerToken || queryToken, env);
+  const user = await authenticateToken(headerToken || queryToken, env);
 
   if (!user) {
     return jsonResponse(
@@ -595,7 +605,15 @@ export async function handleOrderStream(orderId: string, request: Request, env: 
   });
 }
 
-export async function handleGeocode(request: Request): Promise<Response> {
+export async function handleGeocode(request: Request, env: Env): Promise<Response> {
+  const user = await authenticateRequest(request, env);
+  if (!user) {
+    return jsonResponse({ success: false, message: "Authentication required. Please log in." }, 401);
+  }
+  const allowed = await checkRateLimit(env.ORDER_LIMITER, `geo:${clientIp(request)}`);
+  if (!allowed) {
+    return jsonResponse({ success: false, message: "Too many geocoding requests. Please slow down." }, 429);
+  }
   const url = new URL(request.url);
   const q = String(url.searchParams.get("q") || "").trim().slice(0, 200);
   if (!q) {
@@ -632,7 +650,15 @@ export async function handleGeocode(request: Request): Promise<Response> {
   }
 }
 
-export async function handleRoutePath(request: Request): Promise<Response> {
+export async function handleRoutePath(request: Request, env: Env): Promise<Response> {
+  const user = await authenticateRequest(request, env);
+  if (!user) {
+    return jsonResponse({ success: false, message: "Authentication required. Please log in." }, 401);
+  }
+  const allowed = await checkRateLimit(env.ORDER_LIMITER, `route:${clientIp(request)}`);
+  if (!allowed) {
+    return jsonResponse({ success: false, message: "Too many routing requests. Please slow down." }, 429);
+  }
   const url = new URL(request.url);
   const fromLat = Number(url.searchParams.get("fromLat"));
   const fromLng = Number(url.searchParams.get("fromLng"));
@@ -681,7 +707,11 @@ export async function handleRoutePath(request: Request): Promise<Response> {
   }
 }
 
-export async function handleValidateCoupon(request: Request): Promise<Response> {
+export async function handleValidateCoupon(request: Request, env: Env): Promise<Response> {
+  const allowed = await checkRateLimit(env.AUTH_LIMITER, `coupon:${clientIp(request)}`);
+  if (!allowed) {
+    return jsonResponse({ success: false, message: "Too many coupon checks. Please slow down." }, 429);
+  }
   const body = await readJsonBody<{ code?: string; subtotal?: number }>(request);
   const result = computeOrderTotals(Number(body?.subtotal) || 0, body?.code);
   return jsonResponse({ success: result.valid, ...result }, result.valid ? 200 : 400);

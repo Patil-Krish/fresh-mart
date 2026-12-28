@@ -176,10 +176,54 @@ async function main() {
     Array.from({ length: USER_COUNT }, (_, i) => runShopperJourney(i + 1, runTag))
   );
 
-  const [envProbe, backendProbe, unauthOrderProbe, badJsonProbe, badItemProbe, oversellProbe] = await Promise.all([
+  const probeEmail = `sec_probe_${runTag}_${crypto.randomBytes(2).toString("hex")}@freshmart.local`;
+  const probePassword = `SecProbe#${runTag}_2026`;
+  const probeSignup = await apiJson("/signup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Security Probe", email: probeEmail, password: probePassword }),
+  });
+  assert.strictEqual(probeSignup.status, 201);
+  const probeToken = probeSignup.body.token;
+  const firstOrderId = results[0].orderId;
+
+  const [
+    envProbe,
+    backendProbe,
+    devVarsProbe,
+    migrationsProbe,
+    workerProbe,
+    unauthOrderProbe,
+    unauthCreateOrderProbe,
+    unauthSingleOrderProbe,
+    unauthAdminProbe,
+    unauthGeocodeProbe,
+    idorOrderProbe,
+    nonAdminProbe,
+    badJsonProbe,
+    badItemProbe,
+    oversellProbe,
+  ] = await Promise.all([
     apiJson("/.env"),
     apiJson("/backend/config/db.js"),
+    apiJson("/.dev.vars"),
+    apiJson("/migrations/0001_init.sql"),
+    apiJson("/worker/index.ts"),
     apiJson("/api/orders"),
+    apiJson("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: [{ name: "Potato", quantity: 1 }] }),
+    }),
+    apiJson(`/api/orders/${encodeURIComponent(firstOrderId)}`),
+    apiJson("/api/admin/dashboard"),
+    apiJson("/api/geocode?q=Powai+Mumbai"),
+    apiJson(`/api/orders/${encodeURIComponent(firstOrderId)}`, {
+      headers: { Authorization: `Bearer ${probeToken}` },
+    }),
+    apiJson("/api/admin/dashboard", {
+      headers: { Authorization: `Bearer ${probeToken}` },
+    }),
     apiJson("/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -187,23 +231,38 @@ async function main() {
     }),
     apiJson("/api/orders", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${probeToken}` },
       body: JSON.stringify({
         items: [{ name: "Potato", quantity: 2 }, { productId: "non-existent", quantity: 1 }],
       }),
     }),
     apiJson("/api/orders", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${probeToken}` },
       body: JSON.stringify({
         items: Array.from({ length: 10 }, () => ({ name: "Potato", quantity: 20 })),
       }),
     }),
   ]);
 
+  const probeDel = await apiJson("/api/me", {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${probeToken}` },
+  });
+  assert.strictEqual(probeDel.status, 200);
+
   assert.strictEqual(envProbe.status, 403);
   assert.strictEqual(backendProbe.status, 403);
+  assert.strictEqual(devVarsProbe.status, 403);
+  assert.strictEqual(migrationsProbe.status, 403);
+  assert.strictEqual(workerProbe.status, 403);
   assert.strictEqual(unauthOrderProbe.status, 401);
+  assert.strictEqual(unauthCreateOrderProbe.status, 401);
+  assert.strictEqual(unauthSingleOrderProbe.status, 401);
+  assert.strictEqual(unauthAdminProbe.status, 401);
+  assert.strictEqual(unauthGeocodeProbe.status, 401);
+  assert.strictEqual(idorOrderProbe.status, 403);
+  assert.strictEqual(nonAdminProbe.status, 403);
   assert.strictEqual(badJsonProbe.status, 400);
   assert.strictEqual(badItemProbe.status, 400);
   assert.strictEqual(oversellProbe.status, 409);
@@ -219,10 +278,11 @@ async function main() {
         success: true,
         target: BASE_URL,
         concurrentAccountsOpenedAndOrdered: results.length,
-        totalRequests: allLatencies.length + 6,
+        totalRequests: allLatencies.length + 17,
         elapsedSeconds: Number(elapsedSec),
         avgLatencyMs: avgMs,
         p95LatencyMs: p95Ms,
+        securityProbesPassed: 15,
         createdOrderIds: results.map((r) => r.orderId),
       },
       null,
