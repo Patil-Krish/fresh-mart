@@ -1,0 +1,26 @@
+{
+  "name": "fresh-mart",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FreshMart grocery delivery web app",
+  "main": "backend/server.js",
+  "scripts": {
+    "start": "node backend/server.js",
+    "dev": "node backend/server.js",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build",
+    "postinstall": "node scripts/sync-vendor.js",
+    "sync-vendor": "node scripts/sync-vendor.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check backend/server.js && node --check js/app.js && node --check js/auth.js && node --check js/tracking.js"
+  },
+  "dependencies": {
+    "@fortawesome/fontawesome-free": "^7.2.0",
+    "bootstrap": "^5.3.8",
+    "compression": "^1.8.2",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.0",
+    "express": "^4.19.2",
+    "mongoose": "^9.10.1"
+  }
+}

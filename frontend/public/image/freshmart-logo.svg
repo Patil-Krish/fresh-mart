@@ -1,0 +1,15 @@
+<svg width="260" height="72" viewBox="0 0 260 72" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">FreshMart logo</title>
+  <desc id="desc">FreshMart grocery logo with a green basket and fresh leaf mark.</desc>
+  <rect width="260" height="72" rx="14" fill="white"/>
+  <g transform="translate(14 11)">
+    <path d="M12 22H48L43.8 47.5C43.35 50.25 41 52.25 38.2 52.25H21.8C19 52.25 16.65 50.25 16.2 47.5L12 22Z" fill="#0AAD0A"/>
+    <path d="M20 22L27.8 8.5M40 22L32.2 8.5" stroke="#087D08" stroke-width="4" stroke-linecap="round"/>
+    <path d="M24 34H36" stroke="white" stroke-width="4" stroke-linecap="round"/>
+    <path d="M41.2 6.2C47.8 4.7 53.2 7.7 56.6 12.9C49.1 15.8 42.8 15.2 37.6 11.1C38.3 8.9 39.5 7.2 41.2 6.2Z" fill="#F7C325"/>
+    <path d="M38 12C43.5 10.6 48.8 10.9 55 13" stroke="#087D08" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+  <text x="82" y="33" fill="#0AAD0A" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="800">Fresh</text>
+  <text x="161" y="33" fill="#172033" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="800">Mart</text>
+  <text x="84" y="52" fill="#667085" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" letter-spacing=".5">GROCERY DELIVERY</text>
+</svg>

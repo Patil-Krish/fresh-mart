@@ -1,0 +1,56 @@
+const mongoose = require("mongoose");
+
+const activityLogSchema = new mongoose.Schema(
+  {
+    userId: {
+      type: String,
+      default: "guest",
+      index: true
+    },
+    userEmail: {
+      type: String,
+      default: "guest@freshmart.com",
+      index: true
+    },
+    action: {
+      type: String,
+      required: true,
+      index: true,
+      enum: [
+        "USER_SIGNUP",
+        "USER_LOGIN",
+        "USER_LOGOUT",
+        "PROFILE_UPDATE",
+        "PRODUCT_VIEW",
+        "CART_ADD_ITEM",
+        "CART_REMOVE_ITEM",
+        "CART_CLEARED",
+        "ORDER_PLACED",
+        "ORDER_CANCELLED",
+        "ORDER_TRACKED",
+        "GPS_LOCATION_LOOKUP",
+        "ADMIN_ACTION"
+      ]
+    },
+    details: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {}
+    },
+    ipAddress: {
+      type: String,
+      default: "unknown"
+    },
+    userAgent: {
+      type: String,
+      default: ""
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+// Index for high-speed chronological lookups
+activityLogSchema.index({ createdAt: -1 });
+
+module.exports = mongoose.models.ActivityLog || mongoose.model("ActivityLog", activityLogSchema);
