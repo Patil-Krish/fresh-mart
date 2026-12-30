@@ -22,6 +22,13 @@ export function CartProvider({ children }) {
   }, [cart]);
 
   const addToCart = (product, quantity = 1, variant = null) => {
+    if (!product || product.inStock === false) {
+      return false;
+    }
+    if (product.stock !== undefined && Number(product.stock) <= 0) {
+      return false;
+    }
+    const safeQty = Math.max(1, Math.floor(Number(quantity) || 1));
     setCart((prev) => {
       const baseId = product.id || product._id || product.name;
       const activeVariant = variant || (Array.isArray(product.variants) && product.variants.length > 0 ? product.variants[0] : null);
@@ -38,7 +45,7 @@ export function CartProvider({ children }) {
       if (existing) {
         return prev.map((item) =>
           (item.cartKey || item._id || item.id || item.name) === cartKey
-            ? { ...item, quantity: item.quantity + quantity }
+            ? { ...item, quantity: item.quantity + safeQty }
             : item
         );
       }
@@ -53,10 +60,11 @@ export function CartProvider({ children }) {
           variantId,
           variantLabel: activeVariant ? activeVariant.label : 'Standard',
           cartKey,
-          quantity,
+          quantity: safeQty,
         },
       ];
     });
+    return true;
   };
 
   const removeFromCart = (id) => {

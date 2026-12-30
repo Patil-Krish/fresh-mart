@@ -7,6 +7,7 @@ import {
   handleUpdateProfile,
 } from "./routes/auth.ts";
 import { handleGetProductById, handleGetProducts } from "./routes/products.ts";
+import { handleChatRequest } from "./routes/chat.ts";
 import {
   handleCreateOrder,
   handleGeocode,
@@ -80,6 +81,11 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
 
   if (path === "/api/activity" && method === "POST") {
     return handleClientActivity(request, env, ctx);
+  }
+
+  // Grounded Shopping Assistant Route
+  if (path === "/api/chat" && method === "POST") {
+    return handleChatRequest(request, env);
   }
 
   // Product Catalog Routes
