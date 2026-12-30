@@ -1,4 +1,4 @@
-import { newObjectIdHex } from "../crypto.ts";
+import { blindIndex, newObjectIdHex } from "../crypto.ts";
 import {
   mapOrderRow,
   mapProductRow,
@@ -14,6 +14,25 @@ import {
 import { requireAdminUser } from "./auth.ts";
 import { jsonResponse, readJsonBody } from "../security.ts";
 
+const VALID_PRODUCT_CATEGORIES = new Set([
+  "vegetable",
+  "fruit",
+  "dairy",
+  "drinks",
+  "snack",
+  "dessert",
+]);
+
+function normalizeSafeImageUrl(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return "/image/placeholder-product.svg";
+  const trimmed = String(raw).trim();
+  if (!trimmed) return "/image/placeholder-product.svg";
+  if (/^(?:javascript|vbscript|data):/i.test(trimmed)) return null;
+  if (trimmed.startsWith("/")) return trimmed.slice(0, 300);
+  if (trimmed.startsWith("image/")) return `/${trimmed}`.slice(0, 300);
+  if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 300);
+  return null;
+}
 const VALID_STATUSES = new Set([
   "Confirmed",
   "Packing",
@@ -140,8 +159,10 @@ export async function handleAdminActivities(request: Request, env: Env): Promise
     params.push(String(action).slice(0, 60));
   }
   if (email) {
-    conditions.push("user_email = ?");
-    params.push(String(email).trim().toLowerCase().slice(0, 100));
+    const cleanEmail = String(email).trim().toLowerCase().slice(0, 100);
+    const emailHash = cleanEmail === "guest" ? "guest" : await blindIndex(cleanEmail, env);
+    conditions.push("(user_email = ? OR user_email = ?)");
+    params.push(emailHash, cleanEmail);
   }
 
   const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -270,33 +291,50 @@ export async function handleAdminCreateProduct(
     return jsonResponse({ success: false, message: "Valid product name is required" }, 400);
   }
 
-  const validCategories = new Set(["vegetable", "fruit", "dairy", "drinks", "snack", "dessert"]);
   const normalizedCategory = String(body.category || "").toLowerCase().trim();
-  if (!validCategories.has(normalizedCategory)) {
+  if (!VALID_PRODUCT_CATEGORIES.has(normalizedCategory)) {
     return jsonResponse(
-      { success: false, message: `Invalid category. Must be one of: ${Array.from(validCategories).join(", ")}` },
+      { success: false, message: `Invalid category. Must be one of: ${Array.from(VALID_PRODUCT_CATEGORIES).join(", ")}` },
       400
     );
   }
 
   const numPrice = Number(body.price);
-  if (Number.isNaN(numPrice) || numPrice < 0) {
+  if (!Number.isFinite(numPrice) || numPrice < 0 || numPrice > 100000) {
     return jsonResponse({ success: false, message: "Valid positive price is required" }, 400);
+  }
+
+  let oldPrice: number | null = null;
+  if (body.oldPrice !== undefined && body.oldPrice !== null && String(body.oldPrice) !== "") {
+    const numOld = Number(body.oldPrice);
+    if (!Number.isFinite(numOld) || numOld < 0 || numOld > 100000) {
+      return jsonResponse({ success: false, message: "Invalid oldPrice value" }, 400);
+    }
+    oldPrice = Math.round(numOld * 100) / 100;
+  }
+
+  let stock = 50;
+  if (body.stock !== undefined) {
+    const numStock = Number(body.stock);
+    if (!Number.isFinite(numStock) || numStock < 0 || numStock > 100000) {
+      return jsonResponse({ success: false, message: "Valid non-negative stock is required" }, 400);
+    }
+    stock = Math.round(numStock);
+  }
+
+  const cleanImage = normalizeSafeImageUrl(body.image);
+  if (!cleanImage) {
+    return jsonResponse({ success: false, message: "Invalid or unsafe image URL" }, 400);
   }
 
   const id = newObjectIdHex();
   const nowIso = new Date().toISOString();
   const cleanName = String(body.name).trim().slice(0, 100);
   const price = Math.round(numPrice * 100) / 100;
-  const oldPrice = body.oldPrice ? Math.max(0, Number(body.oldPrice)) : null;
   const unit = body.unit ? String(body.unit).slice(0, 20) : "/ kg";
-  let cleanImage =
-    typeof body.image === "string" && body.image.trim() ? body.image.trim() : "/image/placeholder-product.svg";
-  if (cleanImage.startsWith("image/")) cleanImage = `/${cleanImage}`;
   const rating = String(body.rating || "4.8").slice(0, 5);
   const offer = body.offer ? String(body.offer).trim().slice(0, 40) : "";
-  const stock = body.stock !== undefined ? Math.max(0, Math.round(Number(body.stock))) : 50;
-  const inStock = body.inStock !== undefined ? Boolean(body.inStock) : true;
+  const inStock = body.inStock !== undefined ? Boolean(body.inStock) : stock > 0;
   const description = body.description
     ? String(body.description).trim().slice(0, 500)
     : "Fresh premium quality grocery product.";
@@ -361,8 +399,16 @@ export async function handleAdminUpdateProduct(
   }
 
   const body = await readJsonBody<Record<string, unknown>>(request);
-  const nextStock =
-    body?.stock !== undefined ? Math.max(0, Math.round(Number(body.stock))) : existing.stock;
+
+  let nextStock = existing.stock;
+  if (body?.stock !== undefined) {
+    const parsedStock = Number(body.stock);
+    if (!Number.isFinite(parsedStock) || parsedStock < 0 || parsedStock > 100000) {
+      return jsonResponse({ success: false, message: "Invalid stock value" }, 400);
+    }
+    nextStock = Math.round(parsedStock);
+  }
+
   const nextInStock =
     body?.inStock !== undefined
       ? Boolean(body.inStock)
@@ -371,12 +417,50 @@ export async function handleAdminUpdateProduct(
       : Boolean(existing.in_stock);
 
   const nextName = body?.name !== undefined ? String(body.name).trim().slice(0, 100) : existing.name;
+  if (!nextName) {
+    return jsonResponse({ success: false, message: "Product name cannot be empty" }, 400);
+  }
+
   const nextCategory = body?.category !== undefined ? String(body.category).toLowerCase().trim() : existing.category;
-  const nextPrice = body?.price !== undefined ? Math.max(0, Number(body.price)) : existing.price;
-  const nextOldPrice =
-    body?.oldPrice !== undefined ? (body.oldPrice === null ? null : Number(body.oldPrice)) : existing.old_price;
+  if (!VALID_PRODUCT_CATEGORIES.has(nextCategory)) {
+    return jsonResponse(
+      { success: false, message: `Invalid category. Must be one of: ${Array.from(VALID_PRODUCT_CATEGORIES).join(", ")}` },
+      400
+    );
+  }
+
+  let nextPrice = existing.price;
+  if (body?.price !== undefined) {
+    const parsedPrice = Number(body.price);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || parsedPrice > 100000) {
+      return jsonResponse({ success: false, message: "Invalid price value" }, 400);
+    }
+    nextPrice = Math.round(parsedPrice * 100) / 100;
+  }
+
+  let nextOldPrice = existing.old_price;
+  if (body?.oldPrice !== undefined) {
+    if (body.oldPrice === null || body.oldPrice === "") {
+      nextOldPrice = null;
+    } else {
+      const parsedOld = Number(body.oldPrice);
+      if (!Number.isFinite(parsedOld) || parsedOld < 0 || parsedOld > 100000) {
+        return jsonResponse({ success: false, message: "Invalid oldPrice value" }, 400);
+      }
+      nextOldPrice = Math.round(parsedOld * 100) / 100;
+    }
+  }
+
+  let nextImage = existing.image;
+  if (body?.image !== undefined) {
+    const safeImg = normalizeSafeImageUrl(body.image);
+    if (!safeImg) {
+      return jsonResponse({ success: false, message: "Invalid or unsafe image URL" }, 400);
+    }
+    nextImage = safeImg;
+  }
+
   const nextUnit = body?.unit !== undefined ? String(body.unit).slice(0, 20) : existing.unit;
-  const nextImage = body?.image !== undefined ? String(body.image).trim() : existing.image;
   const nextRating = body?.rating !== undefined ? String(body.rating).slice(0, 5) : existing.rating;
   const nextOffer = body?.offer !== undefined ? String(body.offer).trim().slice(0, 40) : existing.offer;
   const nextDesc = body?.description !== undefined ? String(body.description).trim().slice(0, 500) : existing.description;

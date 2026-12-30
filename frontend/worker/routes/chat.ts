@@ -114,6 +114,14 @@ export async function handleRecommendationsRequest(request: Request, env: Env): 
     return jsonResponse({ success: false, message: "Authentication required. Please log in." }, 401);
   }
 
+  const allowed = await checkRateLimit(env.AUTH_LIMITER, `rec:${user.id}:${clientIp(request)}`);
+  if (!allowed) {
+    return jsonResponse(
+      { success: false, message: "Too many recommendation requests. Please slow down and try again shortly." },
+      429
+    );
+  }
+
   const storeData = await loadStoreDataForUser(user, env);
   const rec = buildOrderRecommendations(storeData, 6);
   return jsonResponse({
