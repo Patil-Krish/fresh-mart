@@ -1,10 +1,25 @@
 import React, { useState } from 'react';
-import { ShoppingBag, Search, MapPin, Zap, User, Clock, Sparkles, X, ChevronRight, Shield, Menu, LogOut, Trash2, ChevronDown } from 'lucide-react';
+import { ShoppingBag, Search, MapPin, Zap, User, Clock, Sparkles, X, ChevronRight, Shield, Menu, LogOut, Trash2, ChevronDown, Bell, Check } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { apiUrl } from '../config/runtime';
 
-export default function Navbar({ onSearch, activeCategory, setActiveCategory, onOpenTracking, onOpenRecipes, onOpenAuth, onOpenAdmin, onOpenChat }) {
+export default function Navbar({
+  onSearch,
+  activeCategory,
+  setActiveCategory,
+  onOpenTracking,
+  onOpenRecipes,
+  onOpenAuth,
+  onOpenAdmin,
+  onOpenChat,
+  notifications = [],
+  unreadCount = 0,
+  onMarkAllRead,
+  onSelectNotification,
+  browserAlertsEnabled = false,
+  onToggleBrowserAlerts,
+}) {
   const { totalItems, setIsCartOpen } = useCart();
   const { user, token, logout } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
@@ -13,6 +28,7 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const [userLocation, setUserLocation] = useState('Powai, Mumbai (400076)');
 
   const handleDeleteAccount = async () => {
@@ -278,6 +294,149 @@ export default function Navbar({ onSearch, activeCategory, setActiveCategory, on
                 <User size={14} />
                 <span>Sign In</span>
               </button>
+            )}
+
+            {/* Order Status Alerts Bell (All Devices) */}
+            {user && (
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  aria-label="Order status alerts"
+                  onClick={() => {
+                    setAlertsOpen((prev) => !prev);
+                    setAccountMenuOpen(false);
+                  }}
+                  style={{
+                    position: 'relative',
+                    padding: '0.42rem 0.55rem',
+                    borderRadius: '10px',
+                    border: '1px solid #cbd5e1',
+                    background: alertsOpen ? '#ecfdf5' : '#f8fafc',
+                    color: alertsOpen ? '#059669' : '#334155',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                  title="Order status notifications"
+                >
+                  <Bell size={16} />
+                  {unreadCount > 0 && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '-5px',
+                        right: '-5px',
+                        background: '#ef4444',
+                        color: '#ffffff',
+                        fontSize: '0.64rem',
+                        fontWeight: '800',
+                        borderRadius: '9999px',
+                        minWidth: '16px',
+                        height: '16px',
+                        padding: '0 4px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        border: '2px solid #ffffff',
+                      }}
+                    >
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {alertsOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 'calc(100% + 8px)',
+                      right: 0,
+                      width: 'min(340px, calc(100vw - 24px))',
+                      background: '#ffffff',
+                      borderRadius: '14px',
+                      border: '1px solid #e2e8f0',
+                      boxShadow: '0 20px 45px -10px rgba(15, 23, 42, 0.25)',
+                      zIndex: 95,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div style={{ padding: '0.7rem 0.85rem', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f8fafc' }}>
+                      <strong style={{ fontSize: '0.82rem', color: '#0f172a' }}>Order Status Alerts</strong>
+                      {unreadCount > 0 && onMarkAllRead && (
+                        <button
+                          type="button"
+                          onClick={onMarkAllRead}
+                          style={{ background: 'none', border: 'none', color: '#059669', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                        >
+                          <Check size={12} /> Mark read
+                        </button>
+                      )}
+                    </div>
+
+                    {onToggleBrowserAlerts && (
+                      <div style={{ padding: '0.5rem 0.85rem', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.73rem', color: '#475569' }}>
+                        <span>Browser push alerts</span>
+                        <button
+                          type="button"
+                          onClick={onToggleBrowserAlerts}
+                          style={{
+                            padding: '0.2rem 0.55rem',
+                            borderRadius: '9999px',
+                            border: 'none',
+                            background: browserAlertsEnabled ? '#ecfdf5' : '#e2e8f0',
+                            color: browserAlertsEnabled ? '#047857' : '#334155',
+                            fontWeight: '700',
+                            fontSize: '0.7rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {browserAlertsEnabled ? 'Enabled' : 'Enable'}
+                        </button>
+                      </div>
+                    )}
+
+                    <div style={{ maxHeight: '280px', overflowY: 'auto' }}>
+                      {notifications.length === 0 ? (
+                        <div style={{ padding: '1.1rem 0.85rem', textAlign: 'center', fontSize: '0.76rem', color: '#64748b' }}>
+                          Verified status alerts will appear here when your orders are confirmed or updated.
+                        </div>
+                      ) : (
+                        notifications.slice(0, 8).map((alert) => (
+                          <div
+                            key={alert.id}
+                            onClick={() => {
+                              setAlertsOpen(false);
+                              if (onSelectNotification) onSelectNotification(alert);
+                            }}
+                            style={{
+                              padding: '0.68rem 0.85rem',
+                              borderBottom: '1px solid #f1f5f9',
+                              background: alert.unread ? '#f0fdf4' : '#ffffff',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '0.2rem',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem' }}>
+                              <strong style={{ color: '#0f172a' }}>Order #{alert.orderId}</strong>
+                              <span style={{ color: '#059669', fontWeight: '800', fontSize: '0.72rem' }}>{alert.status}</span>
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: '#475569' }}>
+                              {alert.message}
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.66rem', color: '#94a3b8' }}>
+                              <span>{alert.estimatedDeliveryMinutes && alert.status !== 'Delivered' && alert.status !== 'Cancelled' ? `Est. ~${alert.estimatedDeliveryMinutes} mins` : 'Tap to track'}</span>
+                              <span>{alert.timeLabel || ''}</span>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Cart Button (Always visible across all devices) */}

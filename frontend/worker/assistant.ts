@@ -63,6 +63,7 @@ export interface AssistantReply {
     | "delivery_policy"
     | "offers"
     | "order_status"
+    | "recommendations"
     | "clarify_unclear"
     | "clarify_healthy"
     | "out_of_stock"
@@ -593,10 +594,123 @@ function isOfferQuery(lower: string): boolean {
 
 function isDeliveryPolicyQuery(lower: string): boolean {
   return (
-    /\b(delivery|shipping|deliver|zone|radius|fee|charge|charges|free delivery|hub|powai|how far|kitna time|kab tak)\b/i.test(
+    /\b(delivery|shipping|deliver|zone|radius|fee|charge|charges|free delivery|hub|powai|how far|eta|estimated|how long|how fast|kitna time|kitni der|kab tak|ketlo samay|samay)\b/i.test(
       lower
-    ) || /(डिलीवरी|ડિલિવરી)/.test(lower)
+    ) || /(डिलीवरी|ડિલિવરી|સમય|समय)/.test(lower)
   );
+}
+
+function isRecommendationQuery(lower: string): boolean {
+  return (
+    /\b(recommend|recommendations|suggest groceries|buy again|reorder|for me|for you|order history|past orders|previous order|previous orders|smart pick|smart picks|mere purane order|purane order|maru order history|kya lu|shu lau)\b/i.test(
+      lower
+    ) || /(सुझाव|पिछले ऑर्डर|રિકમેન્ડ|અગાઉના ઓર્ડર)/.test(lower)
+  );
+}
+
+export interface OrderRecommendationResult {
+  hasHistory: boolean;
+  favoriteCategories: string[];
+  recommendations: StoreProduct[];
+}
+
+/**
+ * Recommend real in-stock products grounded strictly in the customer's D1 order history
+ * (prioritizing repeat "buy again" staples, then top-rated items from their favorite categories).
+ */
+export function buildOrderRecommendations(
+  storeData: StoreDataContext,
+  limit = 6
+): OrderRecommendationResult {
+  const validOrders = (storeData.orders || []).filter((o) => o.status !== "Cancelled");
+  if (!storeData.isAuthenticated || validOrders.length === 0) {
+    return { hasHistory: false, favoriteCategories: [], recommendations: [] };
+  }
+
+  const inStockCatalog = sortPreferredProducts(
+    storeData.products.filter((p) => p.inStock && p.stock > 0)
+  );
+  const byBaseName = new Map<string, StoreProduct>();
+  for (const prod of inStockCatalog) {
+    const key = getBaseProductName(prod.name) || prod.id;
+    if (!byBaseName.has(key)) byBaseName.set(key, prod);
+  }
+
+  const itemFrequency = new Map<string, number>();
+  const categoryFrequency = new Map<string, number>();
+
+  for (const order of validOrders) {
+    for (const item of order.items || []) {
+      const baseKey = getBaseProductName(item.name);
+      if (!baseKey) continue;
+      const qty = Math.max(1, Number(item.quantity) || 1);
+      itemFrequency.set(baseKey, (itemFrequency.get(baseKey) || 0) + qty);
+
+      const matchedProd = byBaseName.get(baseKey);
+      if (matchedProd?.category) {
+        categoryFrequency.set(
+          matchedProd.category,
+          (categoryFrequency.get(matchedProd.category) || 0) + qty
+        );
+      }
+    }
+  }
+
+  const repeatPicks = Array.from(itemFrequency.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([key]) => byBaseName.get(key))
+    .filter((p): p is StoreProduct => Boolean(p));
+
+  const favoriteCategories = Array.from(categoryFrequency.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([cat]) => cat);
+
+  const selected: StoreProduct[] = [];
+  const usedKeys = new Set<string>();
+
+  for (const prod of repeatPicks) {
+    const key = getBaseProductName(prod.name) || prod.id;
+    if (!usedKeys.has(key)) {
+      usedKeys.add(key);
+      selected.push(prod);
+      if (selected.length >= Math.max(1, Math.min(limit, repeatPicks.length, Math.ceil(limit / 2)))) {
+        break;
+      }
+    }
+  }
+
+  if (selected.length < limit && favoriteCategories.length > 0) {
+    const favSet = new Set(favoriteCategories.slice(0, 3));
+    const complementary = inStockCatalog.filter((p) => {
+      const key = getBaseProductName(p.name) || p.id;
+      return !usedKeys.has(key) && favSet.has(p.category);
+    });
+    for (const prod of complementary) {
+      const key = getBaseProductName(prod.name) || prod.id;
+      if (!usedKeys.has(key)) {
+        usedKeys.add(key);
+        selected.push(prod);
+        if (selected.length >= limit) break;
+      }
+    }
+  }
+
+  if (selected.length < limit) {
+    for (const prod of repeatPicks) {
+      const key = getBaseProductName(prod.name) || prod.id;
+      if (!usedKeys.has(key)) {
+        usedKeys.add(key);
+        selected.push(prod);
+        if (selected.length >= limit) break;
+      }
+    }
+  }
+
+  return {
+    hasHistory: true,
+    favoriteCategories,
+    recommendations: selected.slice(0, limit),
+  };
 }
 
 function isHealthyGeneralQuery(lower: string, expandedTerms: string[]): boolean {
@@ -811,16 +925,41 @@ export function generateGroundedReply(
     };
   }
 
-  // Rule 1: Delivery policy strictly from DELIVERY_HUB & fee rules
+  // Rule 1 & 7: Delivery policy + verified ETA (for active order or hub calculation)
   if (isDeliveryPolicyQuery(rawLower)) {
     const d = storeData.delivery;
+    const minMinutes = 10;
+    const maxMinutes = Math.max(10, Math.round(d.maxRadiusKm * 4 + 8));
+    const activeOrder = storeData.isAuthenticated
+      ? storeData.orders.find((o) => o.status !== "Delivered" && o.status !== "Cancelled")
+      : undefined;
+
+    if (activeOrder) {
+      return {
+        reply: localize(language, script, {
+          en: `Your active order ${activeOrder.orderId} is "${activeOrder.status}" with an estimated delivery time of ~${activeOrder.estimatedDeliveryMinutes} mins. Delivery from ${d.hubName} (up to ${d.maxRadiusKm} km) is ₹${d.deliveryFee} or free above ₹${d.freeDeliveryAbove}.`,
+          hiRoman: `Aapke active order ${activeOrder.orderId} ka status "${activeOrder.status}" hai aur estimated delivery time ~${activeOrder.estimatedDeliveryMinutes} mins hai. ${d.hubName} (${d.maxRadiusKm} km) se delivery ₹${d.deliveryFee} hai, ₹${d.freeDeliveryAbove} se upar FREE.`,
+          hiDeva: `आपके सक्रिय ऑर्डर ${activeOrder.orderId} की स्थिति "${activeOrder.status}" है और अनुमानित डिलीवरी समय ~${activeOrder.estimatedDeliveryMinutes} मिनट है। ₹${d.deliveryFee} शुल्क (₹${d.freeDeliveryAbove} से ऊपर मुफ्त)।`,
+          guRoman: `Tamaro active order ${activeOrder.orderId} "${activeOrder.status}" chhe ane andajit delivery time ~${activeOrder.estimatedDeliveryMinutes} mins chhe. Delivery ₹${d.deliveryFee} chhe (₹${d.freeDeliveryAbove} upar FREE).`,
+          guScript: `તમારો સક્રિય ઓર્ડર ${activeOrder.orderId} "${activeOrder.status}" છે અને અંદાજિત ડિલિવરી સમય ~${activeOrder.estimatedDeliveryMinutes} મિનિટ છે.`,
+        }),
+        language,
+        intent: "delivery_policy",
+        products: [],
+        alternatives: [],
+        offers: [],
+        orders: [activeOrder],
+        actionType: "open_tracking",
+      };
+    }
+
     return {
       reply: localize(language, script, {
-        en: `We deliver within ${d.maxRadiusKm} km of ${d.hubName}. Delivery is ₹${d.deliveryFee} per order (free above ₹${d.freeDeliveryAbove}), and estimated delivery time is shown at checkout.`,
-        hiRoman: `Hum ${d.hubName} se ${d.maxRadiusKm} km ke andar delivery karte hain. Delivery fee ₹${d.deliveryFee} hai (₹${d.freeDeliveryAbove} se upar FREE), aur estimated time checkout par dikhta hai.`,
-        hiDeva: `हम ${d.hubName} से ${d.maxRadiusKm} किमी के भीतर डिलीवरी करते हैं। डिलीवरी शुल्क ₹${d.deliveryFee} है (₹${d.freeDeliveryAbove} से ऊपर मुफ्त) और अनुमानित समय चेकआउट पर दिखता है।`,
-        guRoman: `Ame ${d.hubName} thi ${d.maxRadiusKm} km ni andar delivery kariye chhiye. Delivery fee ₹${d.deliveryFee} chhe (₹${d.freeDeliveryAbove} upar FREE), ane andajit samay checkout par dekhay chhe.`,
-        guScript: `અમે ${d.hubName} થી ${d.maxRadiusKm} કિમીની અંદર ડિલિવરી કરીએ છીએ. ડિલિવરી ચાર્જ ₹${d.deliveryFee} છે (₹${d.freeDeliveryAbove} થી વધુ પર મફત) અને અંદાજિત સમય ચેકઆઉટ પર દેખાય છે.`,
+        en: `We deliver within ${d.maxRadiusKm} km of ${d.hubName}; estimated delivery time is ${minMinutes}–${maxMinutes} mins based on your pin distance at checkout. Delivery is ₹${d.deliveryFee} per order and free above ₹${d.freeDeliveryAbove}.`,
+        hiRoman: `Hum ${d.hubName} se ${d.maxRadiusKm} km ke andar delivery karte hain; distance ke hisab se estimated delivery time ${minMinutes}–${maxMinutes} mins checkout par dikhta hai. Delivery fee ₹${d.deliveryFee} hai (₹${d.freeDeliveryAbove} se upar FREE).`,
+        hiDeva: `हम ${d.hubName} से ${d.maxRadiusKm} किमी के भीतर डिलीवरी करते हैं; दूरी के अनुसार अनुमानित समय ${minMinutes}–${maxMinutes} मिनट चेकआउट पर दिखता है। शुल्क ₹${d.deliveryFee} (₹${d.freeDeliveryAbove} से ऊपर मुफ्त)।`,
+        guRoman: `Ame ${d.hubName} thi ${d.maxRadiusKm} km ni andar delivery kariye chhiye; distance mujab andajit samay ${minMinutes}–${maxMinutes} mins checkout par dekhay chhe. Delivery fee ₹${d.deliveryFee} chhe (₹${d.freeDeliveryAbove} upar FREE).`,
+        guScript: `અમે ${d.hubName} થી ${d.maxRadiusKm} કિમીની અંદર ડિલિવરી કરીએ છીએ; અંતર મુજબ અંદાજિત સમય ${minMinutes}–${maxMinutes} મિનિટ ચેકઆઉટ પર દેખાય છે.`,
       }),
       language,
       intent: "delivery_policy",
@@ -829,6 +968,66 @@ export function generateGroundedReply(
       offers: [],
       orders: [],
       actionType: "none",
+    };
+  }
+
+  // Smart recommendations strictly from verified customer D1 order history
+  if (isRecommendationQuery(rawLower)) {
+    const recResult = buildOrderRecommendations(storeData, 4);
+    if (!storeData.isAuthenticated) {
+      return {
+        reply: localize(language, script, {
+          en: "Please sign in so I can recommend in-stock items from your past FreshMart orders, or tell me what category you'd like to shop!",
+          hiRoman: "Apne purane orders ke hisab se suggestions dekhne ke liye kripya sign in karein, ya batayein aapko kaunsi category chahiye?",
+          hiDeva: "अपने पिछले ऑर्डर के आधार पर सुझाव देखने के लिए कृपया साइन इन करें, या बताएं कि आपको कौनसी श्रेणी देखनी है?",
+          guRoman: "Tamara agau na orders mujab suggestions jova mate krupaya sign in karo, ke tamne kai category joiye te kaho?",
+          guScript: "તમારા અગાઉના ઓર્ડર મુજબ સૂચનો જોવા માટે કૃપા કરીને સાઇન ઇન કરો, અથવા તમને કઈ કેટેગરી જોઈએ તે જણાવો?",
+        }),
+        language,
+        intent: "recommendations",
+        products: [],
+        alternatives: [],
+        offers: [],
+        orders: [],
+        actionType: "none",
+      };
+    }
+
+    if (!recResult.hasHistory || recResult.recommendations.length === 0) {
+      return {
+        reply: localize(language, script, {
+          en: "You don't have any past orders yet for personalized picks. Which category would you like to browse — fruits, vegetables, or dairy?",
+          hiRoman: "Aapke account par abhi purane orders nahi hain. Batayein aapko kaunsa item chahiye — fruits, vegetables ya dairy?",
+          hiDeva: "आपके अकाउंट पर अभी कोई पिछला ऑर्डर नहीं है। बताएं आपको क्या चाहिए — फल, सब्जियां या डेयरी?",
+          guRoman: "Tamara account par haju agau na orders nathi. Tamne shu joiye — fruits, vegetables ke dairy?",
+          guScript: "તમારા એકાઉન્ટ પર હજુ અગાઉના ઓર્ડર નથી. તમારે શું જોઈએ — ફળો, શાકભાજી કે ડેરી?",
+        }),
+        language,
+        intent: "recommendations",
+        products: [],
+        alternatives: [],
+        offers: [],
+        orders: [],
+        actionType: "none",
+      };
+    }
+
+    const summary = recResult.recommendations.map(formatProductSnippet).join(", ");
+    return {
+      reply: localize(language, script, {
+        en: `Based on your past FreshMart orders, these in-stock picks are ready to reorder: ${summary}. Tap Add on any item to place it in your cart.`,
+        hiRoman: `Aapke purane FreshMart orders ke hisab se ye in-stock items recommend kiye hain: ${summary}. Cart mein dalne ke liye Add dabayein.`,
+        hiDeva: `आपके पिछले FreshMart ऑर्डर के आधार पर ये उपलब्ध आइटम सुझाये हैं: ${summary}। कार्ट में जोड़ने के लिए Add दबाएं।`,
+        guRoman: `Tamara agau na FreshMart orders mujab aa in-stock items recommend karya chhe: ${summary}. Cart ma umerva mate Add dabavo.`,
+        guScript: `તમારા અગાઉના FreshMart ઓર્ડર મુજબ આ ઉપલબ્ધ આઇટમ્સ સૂચવ્યા છે: ${summary}. કાર્ટમાં ઉમેરવા Add દબાવો.`,
+      }),
+      language,
+      intent: "recommendations",
+      products: recResult.recommendations,
+      alternatives: [],
+      offers: [],
+      orders: [],
+      actionType: "open_cart",
     };
   }
 

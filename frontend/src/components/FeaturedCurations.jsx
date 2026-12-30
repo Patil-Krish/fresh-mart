@@ -1,8 +1,10 @@
 import React from 'react';
-import { ChevronRight, Flame, Sparkles, Tag, ArrowRight } from 'lucide-react';
+import { ChevronRight, Flame, Sparkles, Tag, ArrowRight, History } from 'lucide-react';
 import ProductCard from './ProductCard';
 
 export default function FeaturedCurations({
+  personalizedItems = [],
+  favoriteCategories = [],
   dailyFreshItems = [],
   trendingItems = [],
   dailyOffers = [],
@@ -11,6 +13,46 @@ export default function FeaturedCurations({
 }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '2rem' }}>
+
+      {/* 0. Personalized AI Picks Based on Customer's Order History */}
+      {personalizedItems.length > 0 && (
+        <section
+          className="fm-curation-card"
+          style={{
+            background: 'linear-gradient(135deg, #ecfdf5 0%, #ffffff 65%, #f0fdf4 100%)',
+            border: '1px solid #a7f3d0',
+          }}
+        >
+          <div className="fm-curation-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0, flex: '1 1 220px' }}>
+              <div style={{ width: '38px', height: '38px', borderRadius: '11px', background: '#10b981', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 8px rgba(16,185,129,0.22)', flexShrink: 0 }}>
+                <History size={20} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <h3 style={{ fontSize: 'clamp(1rem, 3.2vw, 1.25rem)', fontWeight: '800', color: '#064e3b', margin: 0, letterSpacing: '-0.02em' }}>
+                    Picked From Your Past Orders
+                  </h3>
+                  <span style={{ background: '#059669', color: '#ffffff', fontSize: '0.68rem', fontWeight: '700', padding: '0.16rem 0.48rem', borderRadius: '9999px', whiteSpace: 'nowrap' }}>
+                    AI Order History Picks
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.74rem', color: '#047857', margin: '0.15rem 0 0 0' }}>
+                  {favoriteCategories.length > 0
+                    ? `Smart reorder & in-stock picks from your ${favoriteCategories.slice(0, 2).join(' & ')} orders`
+                    : 'In-stock favorites from your previous FreshMart orders'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="product-grid">
+            {personalizedItems.slice(0, 6).map((product) => (
+              <ProductCard key={product.id || product._id || product.name} product={product} onQuickView={onQuickView} />
+            ))}
+          </div>
+        </section>
+      )}
       
       {/* 1. Daily Fresh Section */}
       <section className="fm-curation-card">

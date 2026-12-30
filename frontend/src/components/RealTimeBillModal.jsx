@@ -54,7 +54,8 @@ export default function RealTimeBillModal({
     gstAmount = 0,
     deliveryFee = 0,
     grandTotal = 0,
-    paymentMethod = 'Cash on Delivery (COD)'
+    paymentMethod = 'Cash on Delivery (COD)',
+    estimatedDeliveryMinutes = null
   } = billData;
 
   const handlePrint = () => {
@@ -264,8 +265,10 @@ export default function RealTimeBillModal({
                 <span style={{ color: '#334155', fontWeight: '600' }}>{date} at {time}</span>
               </div>
               <div>
-                <span style={{ color: '#94a3b8', fontSize: '0.72rem', display: 'block' }}>PAYMENT METHOD</span>
-                <span style={{ color: '#334155', fontWeight: '600' }}>{paymentMethod}</span>
+                <span style={{ color: '#94a3b8', fontSize: '0.72rem', display: 'block' }}>PAYMENT &amp; ETA</span>
+                <span style={{ color: '#334155', fontWeight: '600' }}>
+                  {paymentMethod}{estimatedDeliveryMinutes ? ` • ~${estimatedDeliveryMinutes} mins` : ''}
+                </span>
               </div>
             </div>
 

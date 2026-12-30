@@ -116,7 +116,13 @@ export default function OrderTrackingModal({ isOpen, onClose, targetOrderId }) {
 
     const applyOrderPayload = (payload) => {
       if (!payload || cancelled) return;
-      if (payload.status) setOrderStatus(payload.status);
+      if (payload.status) {
+        setOrderStatus(payload.status);
+        if (payload.status === 'Delivered') setEta(0);
+      }
+      if (Number.isFinite(Number(payload.estimatedDeliveryMinutes)) && payload.status !== 'Delivered') {
+        setEta(Number(payload.estimatedDeliveryMinutes));
+      }
       if (payload.statusTimestamps) setStatusTimestamps(payload.statusTimestamps);
       if (payload.riderName) setRiderName(payload.riderName);
       if (payload.riderPhone) setRiderPhone(payload.riderPhone);

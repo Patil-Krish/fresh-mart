@@ -4,10 +4,13 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 let assistantModule;
+let securityModule;
 
 test.before(async () => {
   const modUrl = pathToFileURL(path.resolve(__dirname, '../frontend/worker/assistant.ts')).href;
   assistantModule = await import(modUrl);
+  const secUrl = pathToFileURL(path.resolve(__dirname, '../frontend/worker/security.ts')).href;
+  securityModule = await import(secUrl);
 });
 
 function createSampleStoreData(overrides = {}) {
@@ -327,5 +330,71 @@ test('FreshMart Shopping Assistant enforces all 9 rules strictly against STORE D
     const offTopic = assistantModule.generateGroundedReply('What is the weather and IPL cricket score today?', store);
     assert.strictEqual(offTopic.intent, 'off_topic');
     assert.ok(offTopic.reply.toLowerCase().includes('freshmart'));
+  });
+
+  await t.test('Order history recommendations and verified delivery ETA bounds', () => {
+    assert.strictEqual(securityModule.estimateDeliveryMinutes(0), 10);
+    assert.strictEqual(securityModule.estimateDeliveryMinutes(3), 20);
+    assert.strictEqual(securityModule.estimateDeliveryMinutes(15), 68);
+
+    // Unauthenticated or no history -> must never fabricate past-order recommendations
+    const guestStore = createSampleStoreData({ isAuthenticated: false, orders: [] });
+    const guestRecs = assistantModule.buildOrderRecommendations(guestStore, 4);
+    assert.strictEqual(guestRecs.hasHistory, false);
+    assert.strictEqual(guestRecs.recommendations.length, 0);
+
+    const guestChatRec = assistantModule.generateGroundedReply('Recommend items from my past orders', guestStore);
+    assert.strictEqual(guestChatRec.intent, 'recommendations');
+    assert.strictEqual(guestChatRec.products.length, 0);
+
+    // Authenticated with past orders -> repeat in-stock + favorite category items only
+    const historyStore = createSampleStoreData({
+      isAuthenticated: true,
+      orders: [
+        {
+          orderId: 'FM-OLD1',
+          status: 'Delivered',
+          totalAmount: 190,
+          estimatedDeliveryMinutes: 15,
+          deliveryAddress: 'Powai, Mumbai',
+          items: [
+            { name: 'Potato', quantity: 2, unit: '/ 1 kg' },
+            { name: 'Dragon Fruit', quantity: 1, unit: '/ 1 pc' },
+          ],
+          createdAt: new Date(Date.now() - 86400000).toISOString(),
+        },
+        {
+          orderId: 'FM-ACTIVE1',
+          status: 'Out for Delivery',
+          totalAmount: 155,
+          estimatedDeliveryMinutes: 16,
+          deliveryAddress: 'Powai, Mumbai',
+          items: [{ name: 'Potato', quantity: 1, unit: '/ 1 kg' }],
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    });
+
+    const recResult = assistantModule.buildOrderRecommendations(historyStore, 4);
+    assert.strictEqual(recResult.hasHistory, true);
+    assert.strictEqual(recResult.recommendations[0].id, 'prod-potato');
+    assert.ok(recResult.recommendations.every((p) => p.inStock && p.stock > 0));
+    assert.ok(!recResult.recommendations.some((p) => p.id === 'prod-dragon'));
+
+    const chatRecs = assistantModule.generateGroundedReply('Recommend items from my past orders', historyStore);
+    assert.strictEqual(chatRecs.intent, 'recommendations');
+    assert.ok(chatRecs.products.length >= 1 && chatRecs.products.length <= 4);
+    assert.strictEqual(chatRecs.products[0].id, 'prod-potato');
+
+    // Active order ETA reported directly from confirmed D1 order
+    const etaActive = assistantModule.generateGroundedReply('What is my estimated delivery time?', historyStore);
+    assert.strictEqual(etaActive.intent, 'delivery_policy');
+    assert.ok(etaActive.reply.includes('16 mins'));
+    assert.ok(etaActive.reply.includes('FM-ACTIVE1'));
+
+    // Without active order, reports verified 10-68 mins range from Powai hub
+    const etaGeneral = assistantModule.generateGroundedReply('What is the estimated delivery time?', guestStore);
+    assert.strictEqual(etaGeneral.intent, 'delivery_policy');
+    assert.ok(etaGeneral.reply.includes('10–68 mins'));
   });
 });

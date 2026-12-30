@@ -9,7 +9,7 @@ import {
   type ProductRow,
 } from "../db.ts";
 import { authenticateRequest, authenticateToken } from "./auth.ts";
-import { checkRateLimit, clientIp, DELIVERY_HUB, haversineKm, isValidCoord, jsonResponse, readJsonBody } from "../security.ts";
+import { checkRateLimit, clientIp, DELIVERY_HUB, estimateDeliveryMinutes, haversineKm, isValidCoord, jsonResponse, readJsonBody } from "../security.ts";
 
 function canViewFullOrder(
   user: { id: string; email?: string; role?: string } | null,
@@ -276,7 +276,7 @@ export async function handleCreateOrder(request: Request, env: Env, ctx: Executi
   const cleanCustomerName = String(customerName || (user ? user.name : "Valued Customer")).slice(0, 80);
   const cleanCustomerPhone = String(customerPhone || "").slice(0, 20);
   const cleanDeliveryAddress = String(deliveryAddress || "").slice(0, 300);
-  const estimatedMinutes = Math.max(10, Math.round(distanceFromHubKm * 4 + 8));
+  const estimatedMinutes = estimateDeliveryMinutes(distanceFromHubKm);
   const statusTimestamps = { confirmedAt: nowIso };
 
   try {
@@ -558,6 +558,7 @@ export async function handleOrderStream(orderId: string, request: Request, env: 
     orderId: mapped.orderId,
     status: mapped.status,
     statusTimestamps: mapped.statusTimestamps || { confirmedAt: mapped.createdAt },
+    estimatedDeliveryMinutes: mapped.estimatedDeliveryMinutes,
     riderCoordinates: mapped.status === "Out for Delivery" ? mapped.riderCoordinates : null,
     riderTelemetry: mapped.status === "Out for Delivery" ? mapped.riderTelemetry : null,
     deliveryCoordinates: mapped.deliveryCoordinates,
@@ -580,6 +581,7 @@ export async function handleOrderStream(orderId: string, request: Request, env: 
               orderId: m.orderId,
               status: m.status,
               statusTimestamps: m.statusTimestamps,
+              estimatedDeliveryMinutes: m.estimatedDeliveryMinutes,
               riderCoordinates: m.status === "Out for Delivery" ? m.riderCoordinates : null,
               riderTelemetry: m.status === "Out for Delivery" ? m.riderTelemetry : null,
               deliveryCoordinates: m.deliveryCoordinates,
@@ -642,6 +644,7 @@ export async function handleGeocode(request: Request, env: Env): Promise<Respons
       lng,
       displayName: results[0].display_name,
       distanceKm: Number(distanceKm.toFixed(2)),
+      estimatedDeliveryMinutes: estimateDeliveryMinutes(distanceKm),
       inDeliveryArea: distanceKm <= DELIVERY_HUB.maxRadiusKm,
       maxRadiusKm: DELIVERY_HUB.maxRadiusKm,
     });

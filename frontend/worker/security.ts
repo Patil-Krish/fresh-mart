@@ -20,6 +20,12 @@ export function isValidCoord(lat: number, lng: number): boolean {
   return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 }
 
+/** Compute hub-to-door estimated delivery minutes consistently across checkout, geocode, and assistant. */
+export function estimateDeliveryMinutes(distanceKm: number): number {
+  const safeDist = Math.max(0, Number(distanceKm) || 0);
+  return Math.max(10, Math.round(safeDist * 4 + 8));
+}
+
 export function maskPhone(phone?: string): string {
   const digits = String(phone || "").replace(/\s+/g, "");
   if (!digits) return "";

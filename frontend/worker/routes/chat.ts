@@ -1,32 +1,18 @@
 import { COUPONS } from "../coupons.ts";
 import {
+  buildOrderRecommendations,
   generateGroundedReply,
   type ChatTurn,
   type StoreDataContext,
   type StoreOrderSummary,
   type StoreProduct,
 } from "../assistant.ts";
+import type { AuthPayload } from "../crypto.ts";
 import { mapOrderRow, mapProductRow, withD1Retry, type OrderRow, type ProductRow } from "../db.ts";
 import { authenticateRequest } from "./auth.ts";
 import { checkRateLimit, clientIp, DELIVERY_HUB, jsonResponse, readJsonBody } from "../security.ts";
 
-export async function handleChatRequest(request: Request, env: Env): Promise<Response> {
-  const allowed = await checkRateLimit(env.AUTH_LIMITER, `chat:${clientIp(request)}`);
-  if (!allowed) {
-    return jsonResponse(
-      { success: false, message: "Too many assistant messages. Please wait a moment and try again." },
-      429
-    );
-  }
-
-  const body = await readJsonBody<{ message?: string; history?: ChatTurn[] }>(request);
-  const message = String(body?.message || "").trim();
-  if (!message) {
-    return jsonResponse({ success: false, message: "Please enter a question or item name." }, 400);
-  }
-
-  const user = await authenticateRequest(request, env);
-
+export async function loadStoreDataForUser(user: AuthPayload | null, env: Env): Promise<StoreDataContext> {
   const [productRows, orderRows] = await withD1Retry(() =>
     Promise.all([
       env.DB.prepare(
@@ -36,7 +22,7 @@ export async function handleChatRequest(request: Request, env: Env): Promise<Res
       ).all<ProductRow>(),
       user
         ? env.DB.prepare(
-            `SELECT * FROM orders WHERE user_id = ? OR user_email = ? ORDER BY created_at DESC LIMIT 10`
+            `SELECT * FROM orders WHERE user_id = ? OR user_email = ? ORDER BY created_at DESC LIMIT 15`
           )
             .bind(user.id, user.email || "")
             .all<OrderRow>()
@@ -78,7 +64,7 @@ export async function handleChatRequest(request: Request, env: Env): Promise<Res
     };
   });
 
-  const storeData: StoreDataContext = {
+  return {
     products,
     offers: Object.entries(COUPONS).map(([code, rule]) => ({
       code,
@@ -94,12 +80,44 @@ export async function handleChatRequest(request: Request, env: Env): Promise<Res
     orders,
     isAuthenticated: Boolean(user),
   };
+}
 
+export async function handleChatRequest(request: Request, env: Env): Promise<Response> {
+  const allowed = await checkRateLimit(env.AUTH_LIMITER, `chat:${clientIp(request)}`);
+  if (!allowed) {
+    return jsonResponse(
+      { success: false, message: "Too many assistant messages. Please wait a moment and try again." },
+      429
+    );
+  }
+
+  const body = await readJsonBody<{ message?: string; history?: ChatTurn[] }>(request);
+  const message = String(body?.message || "").trim();
+  if (!message) {
+    return jsonResponse({ success: false, message: "Please enter a question or item name." }, 400);
+  }
+
+  const user = await authenticateRequest(request, env);
+  const storeData = await loadStoreDataForUser(user, env);
   const history = Array.isArray(body?.history) ? body.history.slice(-6) : [];
   const result = generateGroundedReply(message, storeData, history);
 
   return jsonResponse({
     success: true,
     ...result,
+  });
+}
+
+export async function handleRecommendationsRequest(request: Request, env: Env): Promise<Response> {
+  const user = await authenticateRequest(request, env);
+  if (!user) {
+    return jsonResponse({ success: false, message: "Authentication required. Please log in." }, 401);
+  }
+
+  const storeData = await loadStoreDataForUser(user, env);
+  const rec = buildOrderRecommendations(storeData, 6);
+  return jsonResponse({
+    success: true,
+    ...rec,
   });
 }

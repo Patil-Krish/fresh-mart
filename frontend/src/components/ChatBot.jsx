@@ -28,10 +28,10 @@ const WELCOME_MESSAGE =
   "Hi! I'm FreshMart's shopping assistant. Ask me about items, prices, stock, offers, delivery, or your orders in English, हिंदी, or ગુજરાતી.";
 
 const QUICK_CHIPS = [
+  { label: 'For You', icon: '✨', q: 'Recommend items based on my past orders' },
   { label: 'Offers', icon: '🏷️', q: 'What offers and coupons are available?' },
   { label: 'Healthy Food', icon: '🥗', q: 'Suggest healthy food' },
-  { label: 'Fresh Veggies', icon: '🥦', q: 'Show fresh vegetables' },
-  { label: 'Delivery Info', icon: '🚚', q: 'What is the delivery fee and area?' },
+  { label: 'Delivery ETA', icon: '🕒', q: 'What is the estimated delivery time and fee?' },
   { label: 'My Orders', icon: '📦', q: 'Check my order status' },
   { label: 'हिंदी', icon: '🇮🇳', q: 'aloo aur dahi ka rate batao' },
   { label: 'ગુજરાતી', icon: '🗣️', q: 'bateta ane dahi ketla na che?' },

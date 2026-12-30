@@ -17,7 +17,7 @@ import { getProductImageUrl, validateProductImagesDev, registerCatalogImages, NE
 import { apiUrl, assetUrl } from './config/runtime';
 import { useCart } from './context/CartContext';
 import { useAuth } from './context/AuthContext';
-import { Sparkles, ArrowRight, ShieldCheck, Truck, RefreshCw, Award, Heart, Check, X, Star, ChevronDown } from 'lucide-react';
+import { Sparkles, ArrowRight, ShieldCheck, Truck, RefreshCw, Award, Heart, Check, X, Star, ChevronDown, Bell } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 class AppErrorBoundary extends Component {
@@ -55,7 +55,7 @@ class AppErrorBoundary extends Component {
 
 function AppContent() {
   const { addToCart, setIsCartOpen } = useCart();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [products, setProducts] = useState(FALLBACK_PRODUCTS);
   const [loading, setLoading] = useState(false);
   const [activeCategory, setActiveCategory] = useState('all');
@@ -72,6 +72,19 @@ function AppContent() {
   const [quickViewProduct, setQuickViewProduct] = useState(null);
   const [showBill, setShowBill] = useState(false);
   const [latestBill, setLatestBill] = useState(null);
+
+  const [personalizedItems, setPersonalizedItems] = useState([]);
+  const [favoriteCategories, setFavoriteCategories] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [activeToast, setActiveToast] = useState(null);
+  const [hasActiveOrders, setHasActiveOrders] = useState(false);
+  const [browserAlertsEnabled, setBrowserAlertsEnabled] = useState(() => {
+    try {
+      return typeof Notification !== 'undefined' && Notification.permission === 'granted' && localStorage.getItem('freshmart_browser_alerts') === 'on';
+    } catch {
+      return false;
+    }
+  });
 
   const PAGE_SIZE = 30;
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -205,19 +218,225 @@ function AppContent() {
     };
   }, [allCatalog]);
 
+  const refreshRecommendations = async () => {
+    if (!user || !token) {
+      setPersonalizedItems([]);
+      setFavoriteCategories([]);
+      return;
+    }
+    try {
+      const res = await fetch(apiUrl('/api/recommendations'), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success && data.hasHistory && Array.isArray(data.recommendations) && data.recommendations.length > 0) {
+        const { products: normalizedRecs } = normalizeProductsCatalog(data.recommendations);
+        setPersonalizedItems(normalizedRecs.filter((p) => p.inStock !== false));
+        setFavoriteCategories(Array.isArray(data.favoriteCategories) ? data.favoriteCategories : []);
+      } else {
+        setPersonalizedItems([]);
+        setFavoriteCategories([]);
+      }
+    } catch {}
+  };
+
+  const pushOrderAlert = (alertObj) => {
+    setNotifications((prev) => {
+      if (prev.some((n) => n.orderId === alertObj.orderId && n.status === alertObj.status)) {
+        return prev;
+      }
+      const next = [alertObj, ...prev].slice(0, 15);
+      if (user?.id) {
+        try {
+          localStorage.setItem(`freshmart_alerts_${user.id}`, JSON.stringify(next));
+        } catch {}
+      }
+      return next;
+    });
+    setActiveToast(alertObj);
+    if (browserAlertsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try {
+        new Notification(`FreshMart Order #${alertObj.orderId}: ${alertObj.status}`, {
+          body: alertObj.message,
+        });
+      } catch {}
+    }
+  };
+
+  const syncOrdersForAlerts = async () => {
+    if (!user?.id || !token || (typeof document !== 'undefined' && document.hidden)) return;
+    try {
+      const res = await fetch(apiUrl('/api/orders'), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const ordersList = Array.isArray(data?.orders) ? data.orders : [];
+      const activeFound = ordersList.some(
+        (o) => o.status && o.status !== 'Delivered' && o.status !== 'Cancelled'
+      );
+      setHasActiveOrders(activeFound);
+
+      const storageKey = `freshmart_known_orders_${user.id}`;
+      let known = {};
+      try {
+        known = JSON.parse(localStorage.getItem(storageKey) || '{}') || {};
+      } catch {
+        known = {};
+      }
+      const hadKnownBefore = Object.keys(known).length > 0;
+      const updatedKnown = { ...known };
+
+      for (const ord of ordersList) {
+        const prevStatus = known[ord.orderId];
+        updatedKnown[ord.orderId] = ord.status;
+
+        const isActiveStatus = ord.status !== 'Delivered' && ord.status !== 'Cancelled';
+        const shouldAlert =
+          (prevStatus && prevStatus !== ord.status) ||
+          (!prevStatus && (hadKnownBefore || isActiveStatus));
+
+        if (shouldAlert) {
+          const etaPart =
+            isActiveStatus && ord.estimatedDeliveryMinutes
+              ? ` • Est. ~${ord.estimatedDeliveryMinutes} mins`
+              : '';
+          pushOrderAlert({
+            id: `${ord.orderId}:${ord.status}:${Date.now()}`,
+            orderId: ord.orderId,
+            status: ord.status,
+            estimatedDeliveryMinutes: ord.estimatedDeliveryMinutes,
+            message: prevStatus
+              ? `Status updated from ${prevStatus} to ${ord.status}${etaPart}.`
+              : `Order ${ord.status} (₹${ord.totalAmount})${etaPart}.`,
+            timeLabel: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            unread: true,
+          });
+        }
+      }
+
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(updatedKnown));
+      } catch {}
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!user?.id || !token) {
+      setPersonalizedItems([]);
+      setFavoriteCategories([]);
+      setNotifications([]);
+      setHasActiveOrders(false);
+      return;
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(`freshmart_alerts_${user.id}`) || '[]');
+      if (Array.isArray(saved)) setNotifications(saved);
+    } catch {
+      setNotifications([]);
+    }
+    refreshRecommendations();
+    syncOrdersForAlerts();
+  }, [user?.id, token]);
+
+  useEffect(() => {
+    if (!user?.id || !token || !hasActiveOrders) return;
+    const poll = setInterval(syncOrdersForAlerts, 15000);
+    const onFocus = () => syncOrdersForAlerts();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(poll);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [user?.id, token, hasActiveOrders, browserAlertsEnabled]);
+
+  useEffect(() => {
+    if (!activeToast) return;
+    const t = setTimeout(() => setActiveToast(null), 8000);
+    return () => clearTimeout(t);
+  }, [activeToast]);
+
+  const handleMarkAllRead = () => {
+    setNotifications((prev) => {
+      const next = prev.map((n) => ({ ...n, unread: false }));
+      if (user?.id) {
+        try {
+          localStorage.setItem(`freshmart_alerts_${user.id}`, JSON.stringify(next));
+        } catch {}
+      }
+      return next;
+    });
+  };
+
+  const handleSelectNotification = (alert) => {
+    setNotifications((prev) => {
+      const next = prev.map((n) => (n.id === alert.id ? { ...n, unread: false } : n));
+      if (user?.id) {
+        try {
+          localStorage.setItem(`freshmart_alerts_${user.id}`, JSON.stringify(next));
+        } catch {}
+      }
+      return next;
+    });
+    setTrackedOrderId(alert.orderId);
+    setShowTracking(true);
+  };
+
+  const handleToggleBrowserAlerts = async () => {
+    if (typeof Notification === 'undefined') return;
+    if (browserAlertsEnabled) {
+      setBrowserAlertsEnabled(false);
+      localStorage.setItem('freshmart_browser_alerts', 'off');
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      setBrowserAlertsEnabled(true);
+      localStorage.setItem('freshmart_browser_alerts', 'on');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      setBrowserAlertsEnabled(true);
+      localStorage.setItem('freshmart_browser_alerts', 'on');
+    }
+  };
+
   const handleCheckoutSuccess = (orderId, billDetails) => {
     setTrackedOrderId(orderId);
     if (billDetails) {
       setLatestBill(billDetails);
       setShowBill(true);
+      if (user?.id) {
+        const etaMins = billDetails.estimatedDeliveryMinutes;
+        try {
+          const storageKey = `freshmart_known_orders_${user.id}`;
+          const known = JSON.parse(localStorage.getItem(storageKey) || '{}') || {};
+          known[orderId] = billDetails.status || 'Confirmed';
+          localStorage.setItem(storageKey, JSON.stringify(known));
+        } catch {}
+        pushOrderAlert({
+          id: `${orderId}:Confirmed:${Date.now()}`,
+          orderId,
+          status: billDetails.status || 'Confirmed',
+          estimatedDeliveryMinutes: etaMins,
+          message: `Order confirmed (₹${billDetails.grandTotal})${etaMins ? ` • Est. ~${etaMins} mins` : ''}.`,
+          timeLabel: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          unread: true,
+        });
+        setHasActiveOrders(true);
+      }
     } else {
       setShowTracking(true);
     }
+    refreshRecommendations();
   };
 
   if (!user) {
     return <LandingLogin onAdminSuccess={() => setShowAdmin(true)} />;
   }
+
+  const unreadAlertsCount = notifications.filter((n) => n.unread).length;
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: '#f8fafc' }}>
@@ -232,7 +451,76 @@ function AppContent() {
         onOpenAuth={() => setShowAuth(true)}
         onOpenAdmin={() => setShowAdmin(true)}
         onOpenChat={() => setShowChat((prev) => !prev)}
+        notifications={notifications}
+        unreadCount={unreadAlertsCount}
+        onMarkAllRead={handleMarkAllRead}
+        onSelectNotification={handleSelectNotification}
+        browserAlertsEnabled={browserAlertsEnabled}
+        onToggleBrowserAlerts={handleToggleBrowserAlerts}
       />
+
+      {/* Live Order Status Alert Toast */}
+      {activeToast && (
+        <div
+          style={{
+            position: 'fixed',
+            top: '76px',
+            right: '16px',
+            zIndex: 1200,
+            maxWidth: 'min(360px, calc(100vw - 32px))',
+            background: '#0f172a',
+            color: '#ffffff',
+            borderRadius: '14px',
+            padding: '0.85rem 1rem',
+            boxShadow: '0 20px 40px rgba(15, 23, 42, 0.35)',
+            border: '1px solid #10b981',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '0.7rem',
+          }}
+        >
+          <div style={{ width: '32px', height: '32px', borderRadius: '9px', background: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <Bell size={16} color="#ffffff" />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#34d399' }}>
+              Order #{activeToast.orderId} • {activeToast.status}
+            </div>
+            <div style={{ fontSize: '0.76rem', color: '#e2e8f0', marginTop: '2px' }}>
+              {activeToast.message}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const target = activeToast;
+                setActiveToast(null);
+                handleSelectNotification(target);
+              }}
+              style={{
+                marginTop: '0.45rem',
+                background: '#10b981',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '7px',
+                padding: '0.28rem 0.6rem',
+                fontSize: '0.72rem',
+                fontWeight: '700',
+                cursor: 'pointer',
+              }}
+            >
+              Track Live
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss order alert"
+            onClick={() => setActiveToast(null)}
+            style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0 }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
       {/* Hero Showcase Section (Responsive across phones, tablets & desktop) */}
       <section className="fm-hero-section">
@@ -360,9 +648,11 @@ function AppContent() {
       {/* Main Catalog Section */}
       <main id="catalog-section" className="container fm-catalog-main">
         
-        {/* Curated Special Rows (Daily Fresh, Trending Items, Daily Offers) */}
+        {/* Curated Special Rows (Order History Picks, Daily Fresh, Trending Items, Daily Offers) */}
         {activeCategory === 'all' && !searchQuery && (
           <FeaturedCurations
+            personalizedItems={personalizedItems}
+            favoriteCategories={favoriteCategories}
             dailyFreshItems={dailyFreshItems}
             trendingItems={trendingItems}
             dailyOffers={dailyOffers}

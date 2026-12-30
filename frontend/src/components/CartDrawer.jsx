@@ -62,6 +62,7 @@ export default function CartDrawer({ onCheckoutSuccess }) {
 
   const distanceFromHubKm = haversineKm(HUB_LAT, HUB_LNG, destLat, destLng);
   const isInsideZone = distanceFromHubKm <= MAX_DELIVERY_RADIUS_KM;
+  const estimatedDeliveryMinutes = Math.max(10, Math.round(distanceFromHubKm * 4 + 8));
 
   useEffect(() => {
     if (!isCartOpen || cart.length === 0) {
@@ -121,7 +122,8 @@ export default function CartDrawer({ onCheckoutSuccess }) {
       if (res.ok && data.success) {
         setDestLat(Number(data.lat));
         setDestLng(Number(data.lng));
-        setGeoMsg(data.inDeliveryArea ? `Located (${data.distanceKm} km from hub). Drag pin to fine-tune.` : `Located ${data.distanceKm} km away — outside ${data.maxRadiusKm} km zone.`);
+        const etaNote = data.estimatedDeliveryMinutes ? ` • Est. ~${data.estimatedDeliveryMinutes} mins` : '';
+        setGeoMsg(data.inDeliveryArea ? `Located (${data.distanceKm} km from hub${etaNote}). Drag pin to fine-tune.` : `Located ${data.distanceKm} km away — outside ${data.maxRadiusKm} km zone.`);
       } else {
         setGeoMsg(data.message || 'Address not found. Drag the pin manually.');
       }
@@ -236,6 +238,8 @@ export default function CartDrawer({ onCheckoutSuccess }) {
       const billDetails = {
         invoiceNo,
         orderId,
+        estimatedDeliveryMinutes: data.order?.estimatedDeliveryMinutes ?? estimatedDeliveryMinutes,
+        status: data.order?.status || 'Confirmed',
         date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
         time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
         customer: customerInfo,
@@ -418,10 +422,10 @@ export default function CartDrawer({ onCheckoutSuccess }) {
                   </button>
                 </div>
                 <div ref={pinMapRef} style={{ height: '130px', width: '100%', borderRadius: '8px', overflow: 'hidden', border: '1px solid #cbd5e1', position: 'relative', zIndex: 1, isolation: 'isolate' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.35rem', fontSize: '0.7rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.35rem', fontSize: '0.7rem', gap: '0.4rem', flexWrap: 'wrap' }}>
                   <span style={{ color: isInsideZone ? '#047857' : '#dc2626', fontWeight: '700' }}>
                     {isInsideZone
-                      ? `Inside delivery zone (${distanceFromHubKm.toFixed(1)} km)`
+                      ? `Inside zone (${distanceFromHubKm.toFixed(1)} km) • Est. ~${estimatedDeliveryMinutes} mins`
                       : `Outside ${MAX_DELIVERY_RADIUS_KM} km zone (${distanceFromHubKm.toFixed(1)} km)`}
                   </span>
                   <span style={{ color: '#64748b' }}>{destLat.toFixed(4)}, {destLng.toFixed(4)}</span>
@@ -479,7 +483,7 @@ export default function CartDrawer({ onCheckoutSuccess }) {
                   </div>
                 )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b' }}>
-                  <span>10-Minute Express Delivery</span>
+                  <span>Express Delivery {isInsideZone ? `(~${estimatedDeliveryMinutes} mins)` : ''}</span>
                   <span>{deliveryFee === 0 ? <strong style={{ color: '#10b981' }}>FREE</strong> : `₹${deliveryFee}`}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #e2e8f0', paddingTop: '0.5rem', fontWeight: '800', fontSize: '1.05rem', color: '#0f172a' }}>
