@@ -1,4 +1,5 @@
 import {
+  ensureLoginAttemptsTable,
   handleClientActivity,
   handleDeleteAccount,
   handleGetProfile,
@@ -207,15 +208,18 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const nowIso = new Date().toISOString();
     const cutoffIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const attemptCutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
     ctx.waitUntil(
       (async () => {
         try {
-          const [restockRes, pruneRes, statsRow] = await env.DB.batch([
+          await ensureLoginAttemptsTable(env.DB);
+          const [restockRes, pruneRes, pruneLockRes, statsRow] = await env.DB.batch([
             env.DB.prepare(
               `UPDATE products SET stock = 50, in_stock = 1, updated_at = ? WHERE stock < 20`
             ).bind(nowIso),
             env.DB.prepare(`DELETE FROM activity_logs WHERE created_at < ?`).bind(cutoffIso),
+            env.DB.prepare(`DELETE FROM login_attempts WHERE last_attempt_at < ?`).bind(attemptCutoffIso),
             env.DB.prepare(
               `SELECT
                  (SELECT COUNT(*) FROM products) AS products,
@@ -229,6 +233,7 @@ export default {
               cron: controller.cron,
               restockedProducts: restockRes?.meta?.changes ?? 0,
               prunedLogs: pruneRes?.meta?.changes ?? 0,
+              prunedLockouts: pruneLockRes?.meta?.changes ?? 0,
               counts: statsRow?.results?.[0] ?? null,
             })
           );

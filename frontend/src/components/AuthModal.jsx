@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Lock, Mail, User, ArrowRight, ShieldCheck, Sparkles } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Lock, Mail, User, ArrowRight, Sparkles, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import confetti from 'canvas-confetti';
 import { apiUrl } from '../config/runtime';
@@ -10,18 +10,25 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [lockSeconds, setLockSeconds] = useState(0);
+
+  useEffect(() => {
+    if (lockSeconds <= 0) return;
+    const t = setInterval(() => setLockSeconds((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [lockSeconds]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!isSignUp && lockSeconds > 0) return;
     setErrorMsg('');
 
-    if (isSignUp && (password.length < 8 || password.length > 128)) {
-      setErrorMsg('Password must be 8 to 128 characters long');
+    if (isSignUp && (password.trim().length < 8 || password.length < 8 || password.length > 128)) {
+      setErrorMsg('Password must be 8 to 128 non-blank characters long');
       return;
     }
 
@@ -29,7 +36,8 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
 
     try {
       const endpoint = isSignUp ? '/signup' : '/login';
-      const bodyPayload = isSignUp ? { name, email, password, phone } : { email, password };
+      const cleanId = email.trim();
+      const bodyPayload = isSignUp ? { name: name.trim(), email: cleanId, password } : { email: cleanId, password };
 
       const res = await fetch(apiUrl(endpoint), {
         method: 'POST',
@@ -40,13 +48,17 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
       const data = await res.json();
 
       if (res.ok && (data.success || data.user)) {
-        login(data.user || { name: name || email.split('@')[0], email, role: data.user?.role || 'user' }, data.token || 'auth-token');
+        setLockSeconds(0);
+        login(data.user || { name: name || cleanId.split('@')[0], email: cleanId, role: data.user?.role || 'user' }, data.token || 'auth-token');
         confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
         onClose();
       } else {
+        if (data.locked && Number(data.retryAfterSeconds) > 0) {
+          setLockSeconds(Number(data.retryAfterSeconds));
+        }
         setErrorMsg(data.message || 'Invalid email or password');
       }
-    } catch (err) {
+    } catch {
       setErrorMsg('Could not reach the server. Please try again.');
     } finally {
       setLoading(false);
@@ -76,8 +88,16 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
         </div>
 
         {errorMsg && (
-          <div style={{ background: '#fee2e2', color: '#dc2626', padding: '0.6rem 0.8rem', borderRadius: '8px', fontSize: '0.8rem', marginBottom: '1rem', fontWeight: '600' }}>
-            {errorMsg}
+          <div style={{ background: lockSeconds > 0 ? '#fef2f2' : '#fee2e2', color: '#dc2626', padding: '0.65rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem', marginBottom: '1rem', fontWeight: '600', display: 'flex', alignItems: 'flex-start', gap: '0.45rem', border: lockSeconds > 0 ? '1px solid #f87171' : 'none' }}>
+            <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <div>{errorMsg}</div>
+              {lockSeconds > 0 && !isSignUp && (
+                <div style={{ fontSize: '0.72rem', marginTop: '0.2rem', color: '#991b1b' }}>
+                  Retry available in {Math.floor(lockSeconds / 60)}m {String(lockSeconds % 60).padStart(2, '0')}s
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -100,13 +120,15 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
           )}
 
           <div>
-            <label style={{ fontSize: '0.8rem', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '0.35rem' }}>Email Address</label>
+            <label style={{ fontSize: '0.8rem', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '0.35rem' }}>
+              {isSignUp ? 'Email Address' : 'Email or User ID'}
+            </label>
             <div style={{ position: 'relative' }}>
               <Mail size={16} color="#94a3b8" style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)' }} />
               <input
-                type="email"
+                type={isSignUp ? 'email' : 'text'}
                 required
-                placeholder="name@example.com"
+                placeholder={isSignUp ? 'name@example.com' : 'name@example.com or 24-char User ID'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 style={{ width: '100%', padding: '0.65rem 0.75rem 0.65rem 2.4rem', borderRadius: '10px', border: '1.5px solid #e2e8f0', fontSize: '0.9rem', outline: 'none' }}
@@ -133,11 +155,11 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || (!isSignUp && lockSeconds > 0)}
             className="btn btn-primary"
-            style={{ width: '100%', padding: '0.8rem', marginTop: '0.5rem', fontSize: '1rem' }}
+            style={{ width: '100%', padding: '0.8rem', marginTop: '0.5rem', fontSize: '1rem', opacity: loading || (!isSignUp && lockSeconds > 0) ? 0.65 : 1 }}
           >
-            {loading ? 'Authenticating...' : isSignUp ? 'Create My Account' : 'Sign In'}
+            {loading ? 'Authenticating...' : !isSignUp && lockSeconds > 0 ? `Locked (${lockSeconds}s)` : isSignUp ? 'Create My Account' : 'Sign In'}
             <ArrowRight size={17} />
           </button>
         </form>
@@ -145,7 +167,7 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
         <div style={{ textAlign: 'center', marginTop: '1.25rem', fontSize: '0.85rem', color: '#64748b' }}>
           {isSignUp ? 'Already have an account? ' : "Don't have an account yet? "}
           <span
-            onClick={() => { setIsSignUp(!isSignUp); setErrorMsg(''); }}
+            onClick={() => { setIsSignUp(!isSignUp); setErrorMsg(''); setLockSeconds(0); }}
             style={{ color: '#10b981', fontWeight: '700', cursor: 'pointer', textDecoration: 'underline' }}
           >
             {isSignUp ? 'Sign In here' : 'Sign Up free'}
@@ -153,7 +175,7 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
         </div>
 
         <div style={{ marginTop: '1.25rem', padding: '0.65rem', background: '#f8fafc', borderRadius: '8px', fontSize: '0.72rem', color: '#64748b', textAlign: 'center', border: '1px solid #f1f5f9' }}>
-          🔐 Protected by 256-bit encrypted authentication
+          🔐 Passwords protected by PBKDF2-SHA512 + AES-256-GCM • 5-try brute-force lock
         </div>
 
       </div>

@@ -22,6 +22,37 @@ const ALLOWED_CLIENT_ACTIONS = new Set([
   "VIEW_PAGE",
 ]);
 
+export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+export const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
+
+interface LoginAttemptRow {
+  email_hash: string;
+  failed_count: number;
+  locked_until: string | null;
+  last_attempt_at: string;
+}
+
+let loginAttemptsReady = false;
+
+export async function ensureLoginAttemptsTable(db: D1Database): Promise<void> {
+  if (loginAttemptsReady) return;
+  try {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS login_attempts (
+          email_hash TEXT PRIMARY KEY,
+          failed_count INTEGER NOT NULL DEFAULT 0,
+          locked_until TEXT,
+          last_attempt_at TEXT NOT NULL
+        )`
+      )
+      .run();
+    loginAttemptsReady = true;
+  } catch {
+    loginAttemptsReady = false;
+  }
+}
+
 export async function authenticateToken(token: string, env: Env): Promise<AuthPayload | null> {
   if (!token) return null;
   const payload = await verifyAuthToken(token, env);
@@ -102,18 +133,24 @@ export async function handleSignup(request: Request, env: Env, ctx: ExecutionCon
   const phone = body?.phone;
   const address = body?.address;
 
-  if (!name || !email || !password) {
+  if (typeof name !== "string" || typeof email !== "string" || typeof password !== "string") {
     return jsonResponse({ success: false, message: "Name, email, and password are required" }, 400);
   }
 
-  const cleanName = String(name).trim().slice(0, 60);
-  const normalizedEmail = String(email).trim().toLowerCase().slice(0, 100);
+  const cleanName = name.trim().slice(0, 60);
+  const normalizedEmail = email.trim().toLowerCase().slice(0, 100);
+  if (cleanName.length < 2) {
+    return jsonResponse({ success: false, message: "Name must be at least 2 characters long" }, 400);
+  }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     return jsonResponse({ success: false, message: "Invalid email format" }, 400);
   }
 
-  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
-    return jsonResponse({ success: false, message: "Password must be 8 to 128 characters long" }, 400);
+  if (password.trim().length < 8 || password.length < 8 || password.length > 128) {
+    return jsonResponse(
+      { success: false, message: "Password must be 8 to 128 non-blank characters long" },
+      400
+    );
   }
 
   const keys = await deriveFieldCryptoKeys(env);
@@ -131,7 +168,7 @@ export async function handleSignup(request: Request, env: Env, ctx: ExecutionCon
   const id = newObjectIdHex();
   const nowIso = new Date().toISOString();
   const [hashedPassword, encryptedEmail, encryptedPhone, encryptedAddress] = await Promise.all([
-    hashPassword(password),
+    hashPassword(password, env, keys),
     encryptField(normalizedEmail, env, keys),
     encryptField(phone ? String(phone).trim() : "", env, keys),
     encryptField(address ? String(address).trim() : "", env, keys),
@@ -180,29 +217,144 @@ export async function handleLogin(request: Request, env: Env, ctx: ExecutionCont
     );
   }
 
-  const body = await readJsonBody<{ email?: string; password?: string }>(request);
-  const email = body?.email;
+  const body = await readJsonBody<{ email?: string; userId?: string; password?: string }>(request);
+  const rawIdentifier = body?.email ?? body?.userId;
   const password = body?.password;
 
-  if (!email || !password) {
-    return jsonResponse({ success: false, message: "Email and password are required" }, 400);
+  if (typeof rawIdentifier !== "string" || typeof password !== "string" || !rawIdentifier.trim() || !password) {
+    return jsonResponse({ success: false, message: "Email or User ID and password are required" }, 400);
   }
 
-  const normalizedEmail = String(email).trim().toLowerCase();
-  const emailHash = await blindIndex(normalizedEmail, env);
+  if (password.length > 128) {
+    return jsonResponse({ success: false, message: "Invalid credentials" }, 400);
+  }
 
-  const foundUser = await withD1Retry(() =>
-    env.DB.prepare(
-      `SELECT id, name, email, email_hash, password, phone, address, role, created_at, updated_at
-       FROM users WHERE email_hash = ? OR email = ?`
-    )
-      .bind(emailHash, normalizedEmail)
-      .first<UserRow>()
+  const cleanIdentifier = rawIdentifier.trim().slice(0, 100);
+  const normalizedEmail = cleanIdentifier.toLowerCase();
+  const isEmailLogin = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
+  const isHexIdLogin = /^[0-9a-f]{24}$/i.test(cleanIdentifier);
+
+  if (!isEmailLogin && !isHexIdLogin) {
+    return jsonResponse({ success: false, message: "Invalid email or User ID format" }, 400);
+  }
+
+  const keys = await deriveFieldCryptoKeys(env);
+  const emailHash = isEmailLogin ? await blindIndex(normalizedEmail, env, keys) : "";
+  const attemptKey = isEmailLogin ? emailHash : await blindIndex(`id:${normalizedEmail}`, env, keys);
+
+  await ensureLoginAttemptsTable(env.DB);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const attemptRow = await withD1Retry(() =>
+    env.DB.prepare("SELECT email_hash, failed_count, locked_until, last_attempt_at FROM login_attempts WHERE email_hash = ?")
+      .bind(attemptKey)
+      .first<LoginAttemptRow>()
   );
 
-  if (!foundUser || !(await verifyPassword(String(password), foundUser.password))) {
-    return jsonResponse({ success: false, message: "Invalid email or password" }, 401);
+  if (attemptRow?.locked_until) {
+    const lockUntilMs = new Date(attemptRow.locked_until).getTime();
+    if (Number.isFinite(lockUntilMs) && lockUntilMs > nowMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((lockUntilMs - nowMs) / 1000));
+      const waitMins = Math.ceil(retryAfterSeconds / 60);
+      ctx.waitUntil(
+        recordActivity(
+          request,
+          env,
+          "LOGIN_BLOCKED_LOCKOUT",
+          { retryAfterSeconds },
+          { id: "lockout", email: attemptKey }
+        )
+      );
+      return jsonResponse(
+        {
+          success: false,
+          locked: true,
+          attemptsRemaining: 0,
+          maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+          retryAfterSeconds,
+          message: `Account temporarily locked due to ${MAX_FAILED_LOGIN_ATTEMPTS} wrong password attempts. Try again in ${waitMins} minute${waitMins === 1 ? "" : "s"}.`,
+        },
+        429,
+        { "Retry-After": String(retryAfterSeconds) }
+      );
+    }
   }
+
+  const foundUser = isEmailLogin
+    ? await withD1Retry(() =>
+        env.DB.prepare(
+          `SELECT id, name, email, email_hash, password, phone, address, role, created_at, updated_at
+           FROM users WHERE email_hash = ? OR email = ?`
+        )
+          .bind(emailHash, normalizedEmail)
+          .first<UserRow>()
+      )
+    : await withD1Retry(() =>
+        env.DB.prepare(
+          `SELECT id, name, email, email_hash, password, phone, address, role, created_at, updated_at
+           FROM users WHERE id = ?`
+        )
+          .bind(normalizedEmail)
+          .first<UserRow>()
+      );
+
+  const passwordValid = foundUser ? await verifyPassword(password, foundUser.password, env, keys) : false;
+
+  if (!foundUser || !passwordValid) {
+    const prevAttemptMs = attemptRow?.last_attempt_at ? new Date(attemptRow.last_attempt_at).getTime() : 0;
+    const prevLockExpired = attemptRow?.locked_until ? new Date(attemptRow.locked_until).getTime() <= nowMs : false;
+    const windowExpired = !prevAttemptMs || nowMs - prevAttemptMs > LOGIN_LOCKOUT_MS || prevLockExpired;
+    const nextCount = (windowExpired ? 0 : Number(attemptRow?.failed_count || 0)) + 1;
+    const isNowLocked = nextCount >= MAX_FAILED_LOGIN_ATTEMPTS;
+    const lockedUntil = isNowLocked ? new Date(nowMs + LOGIN_LOCKOUT_MS).toISOString() : null;
+
+    await withD1Retry(() =>
+      env.DB.prepare(
+        `INSERT INTO login_attempts (email_hash, failed_count, locked_until, last_attempt_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(email_hash) DO UPDATE SET
+           failed_count = excluded.failed_count,
+           locked_until = excluded.locked_until,
+           last_attempt_at = excluded.last_attempt_at`
+      )
+        .bind(attemptKey, nextCount, lockedUntil, nowIso)
+        .run()
+    );
+
+    if (isNowLocked) {
+      const retryAfterSeconds = Math.ceil(LOGIN_LOCKOUT_MS / 1000);
+      return jsonResponse(
+        {
+          success: false,
+          locked: true,
+          attemptsRemaining: 0,
+          maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+          retryAfterSeconds,
+          message: `Too many wrong password attempts (${MAX_FAILED_LOGIN_ATTEMPTS}/${MAX_FAILED_LOGIN_ATTEMPTS}). Account login is locked for 15 minutes.`,
+        },
+        429,
+        { "Retry-After": String(retryAfterSeconds) }
+      );
+    }
+
+    const attemptsRemaining = MAX_FAILED_LOGIN_ATTEMPTS - nextCount;
+    return jsonResponse(
+      {
+        success: false,
+        locked: false,
+        attemptsRemaining,
+        maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+        message: `Invalid credentials. ${attemptsRemaining} ${attemptsRemaining === 1 ? "attempt" : "attempts"} remaining before temporary lockout.`,
+      },
+      401
+    );
+  }
+
+  // Clear failed-attempt counter on verified login
+  await withD1Retry(() =>
+    env.DB.prepare("DELETE FROM login_attempts WHERE email_hash = ?").bind(attemptKey).run()
+  );
 
   let upgradedPassword = foundUser.password;
   let upgradedEmail = foundUser.email;
@@ -211,18 +363,21 @@ export async function handleLogin(request: Request, env: Env, ctx: ExecutionCont
   let upgradedAddress = foundUser.address;
   let needsSave = false;
 
-  if (!foundUser.password.startsWith("pbkdf2$")) {
-    upgradedPassword = await hashPassword(String(password));
+  if (!foundUser.password.startsWith("enc:v1:")) {
+    upgradedPassword = await hashPassword(password, env, keys);
     needsSave = true;
   }
+
+  const resolvedPlainEmail = ((await decryptField(foundUser.email, env, keys)) || normalizedEmail).trim().toLowerCase();
+  const computedUserEmailHash = await blindIndex(resolvedPlainEmail, env, keys);
   if (!foundUser.email_hash || !foundUser.email.startsWith("enc:v1:")) {
-    upgradedEmail = await encryptField(normalizedEmail, env);
-    upgradedEmailHash = emailHash;
+    upgradedEmail = await encryptField(resolvedPlainEmail, env, keys);
+    upgradedEmailHash = computedUserEmailHash;
     if (foundUser.phone && !foundUser.phone.startsWith("enc:v1:")) {
-      upgradedPhone = await encryptField(foundUser.phone, env);
+      upgradedPhone = await encryptField(foundUser.phone, env, keys);
     }
     if (foundUser.address && !foundUser.address.startsWith("enc:v1:")) {
-      upgradedAddress = await encryptField(foundUser.address, env);
+      upgradedAddress = await encryptField(foundUser.address, env, keys);
     }
     needsSave = true;
   }
@@ -238,14 +393,14 @@ export async function handleLogin(request: Request, env: Env, ctx: ExecutionCont
           upgradedPassword,
           upgradedPhone,
           upgradedAddress,
-          new Date().toISOString(),
+          nowIso,
           foundUser.id
         )
         .run()
     );
   }
 
-  const plainEmail = (await decryptField(upgradedEmail, env)) || normalizedEmail;
+  const plainEmail = (await decryptField(upgradedEmail, env, keys)) || resolvedPlainEmail;
   const token = await generateToken(
     { id: foundUser.id, email: plainEmail, name: foundUser.name, role: foundUser.role || "user" },
     env
@@ -256,8 +411,8 @@ export async function handleLogin(request: Request, env: Env, ctx: ExecutionCont
       request,
       env,
       "USER_LOGIN",
-      { name: foundUser.name, emailHash },
-      { id: foundUser.id, email: emailHash }
+      { name: foundUser.name, emailHash: computedUserEmailHash },
+      { id: foundUser.id, email: computedUserEmailHash }
     )
   );
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ShoppingBag, ShieldCheck, Lock, Mail, User, Phone, ArrowRight, Zap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiUrl } from '../config/runtime';
@@ -25,28 +25,41 @@ export default function LandingLogin({ onAdminSuccess }) {
   const [custPhone, setCustPhone] = useState('');
   const [custLoading, setCustLoading] = useState(false);
   const [custError, setCustError] = useState('');
+  const [custLockSeconds, setCustLockSeconds] = useState(0);
 
   // Admin Use state
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState('');
+  const [adminLockSeconds, setAdminLockSeconds] = useState(0);
+
+  useEffect(() => {
+    if (custLockSeconds <= 0 && adminLockSeconds <= 0) return;
+    const t = setInterval(() => {
+      setCustLockSeconds((s) => Math.max(0, s - 1));
+      setAdminLockSeconds((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [custLockSeconds, adminLockSeconds]);
 
   const handleCustomerSubmit = async (e) => {
     e.preventDefault();
+    if (customerMode === 'login' && custLockSeconds > 0) return;
     setCustError('');
 
-    if (customerMode === 'signup' && (custPassword.length < 8 || custPassword.length > 128)) {
-      setCustError('Password must be 8 to 128 characters long');
+    if (customerMode === 'signup' && (custPassword.trim().length < 8 || custPassword.length < 8 || custPassword.length > 128)) {
+      setCustError('Password must be 8 to 128 non-blank characters long');
       return;
     }
 
     setCustLoading(true);
     try {
       const endpoint = customerMode === 'signup' ? '/signup' : '/login';
+      const cleanId = custEmail.trim();
       const payload = customerMode === 'signup'
-        ? { name: custName, email: custEmail, password: custPassword, phone: custPhone }
-        : { email: custEmail, password: custPassword };
+        ? { name: custName.trim(), email: cleanId, password: custPassword, phone: custPhone }
+        : { email: cleanId, password: custPassword };
 
       const res = await fetch(apiUrl(endpoint), {
         method: 'POST',
@@ -56,11 +69,15 @@ export default function LandingLogin({ onAdminSuccess }) {
       const data = await res.json();
 
       if (res.ok && data.success && data.user) {
+        setCustLockSeconds(0);
         login(data.user, data.token);
         if (data.user.role === 'admin' && onAdminSuccess) {
           onAdminSuccess();
         }
       } else {
+        if (data.locked && Number(data.retryAfterSeconds) > 0) {
+          setCustLockSeconds(Number(data.retryAfterSeconds));
+        }
         setCustError(data.message || 'Invalid email or password');
       }
     } catch {
@@ -72,6 +89,7 @@ export default function LandingLogin({ onAdminSuccess }) {
 
   const handleAdminSubmit = async (e) => {
     e.preventDefault();
+    if (adminLockSeconds > 0) return;
     setAdminError('');
     setAdminLoading(true);
 
@@ -79,11 +97,14 @@ export default function LandingLogin({ onAdminSuccess }) {
       const res = await fetch(apiUrl('/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+        body: JSON.stringify({ email: adminEmail.trim(), password: adminPassword }),
       });
       const data = await res.json();
 
       if (!res.ok || !data.success || !data.user) {
+        if (data.locked && Number(data.retryAfterSeconds) > 0) {
+          setAdminLockSeconds(Number(data.retryAfterSeconds));
+        }
         setAdminError(data.message || 'Invalid administrator credentials');
         return;
       }
@@ -93,6 +114,7 @@ export default function LandingLogin({ onAdminSuccess }) {
         return;
       }
 
+      setAdminLockSeconds(0);
       login(data.user, data.token);
       if (onAdminSuccess) onAdminSuccess();
     } catch {
@@ -227,13 +249,15 @@ export default function LandingLogin({ onAdminSuccess }) {
             )}
 
             <div>
-              <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '0.3rem' }}>Customer Email</label>
+              <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '0.3rem' }}>
+                {customerMode === 'signup' ? 'Customer Email' : 'Customer Email or User ID'}
+              </label>
               <div style={{ position: 'relative' }}>
                 <Mail size={15} color="#94a3b8" style={{ position: 'absolute', left: '0.8rem', top: '50%', transform: 'translateY(-50%)' }} />
                 <input
-                  type="email"
+                  type={customerMode === 'signup' ? 'email' : 'text'}
                   required
-                  placeholder="you@example.com"
+                  placeholder={customerMode === 'signup' ? 'you@example.com' : 'you@example.com or 24-char User ID'}
                   value={custEmail}
                   onChange={(e) => setCustEmail(e.target.value)}
                   style={{ width: '100%', padding: '0.6rem 0.75rem 0.6rem 2.3rem', borderRadius: '10px', border: '1.5px solid #e2e8f0', fontSize: '0.88rem' }}
@@ -276,11 +300,11 @@ export default function LandingLogin({ onAdminSuccess }) {
 
             <button
               type="submit"
-              disabled={custLoading}
+              disabled={custLoading || (customerMode === 'login' && custLockSeconds > 0)}
               className="btn btn-primary"
-              style={{ width: '100%', marginTop: '0.35rem', padding: '0.75rem', fontSize: '0.95rem' }}
+              style={{ width: '100%', marginTop: '0.35rem', padding: '0.75rem', fontSize: '0.95rem', opacity: custLoading || (customerMode === 'login' && custLockSeconds > 0) ? 0.65 : 1 }}
             >
-              <span>{custLoading ? 'Please wait...' : customerMode === 'signup' ? 'Create Account & Shop' : 'Sign In to Store'}</span>
+              <span>{custLoading ? 'Please wait...' : customerMode === 'login' && custLockSeconds > 0 ? `Locked (${Math.floor(custLockSeconds / 60)}m ${String(custLockSeconds % 60).padStart(2, '0')}s)` : customerMode === 'signup' ? 'Create Account & Shop' : 'Sign In to Store'}</span>
               <ArrowRight size={17} />
             </button>
           </form>
@@ -356,13 +380,13 @@ export default function LandingLogin({ onAdminSuccess }) {
 
           <form onSubmit={handleAdminSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem', flex: 1 }}>
             <div>
-              <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#cbd5e1', display: 'block', marginBottom: '0.3rem' }}>Admin Email</label>
+              <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#cbd5e1', display: 'block', marginBottom: '0.3rem' }}>Admin Email or User ID</label>
               <div style={{ position: 'relative' }}>
                 <Mail size={15} color="#64748b" style={{ position: 'absolute', left: '0.8rem', top: '50%', transform: 'translateY(-50%)' }} />
                 <input
-                  type="email"
+                  type="text"
                   required
-                  placeholder="admin@freshmart.com"
+                  placeholder="admin@freshmart.com or User ID"
                   value={adminEmail}
                   onChange={(e) => setAdminEmail(e.target.value)}
                   style={{ width: '100%', padding: '0.6rem 0.75rem 0.6rem 2.3rem', borderRadius: '10px', border: '1.5px solid #334155', background: '#1e293b', color: '#ffffff', fontSize: '0.88rem' }}
@@ -387,7 +411,7 @@ export default function LandingLogin({ onAdminSuccess }) {
 
             <button
               type="submit"
-              disabled={adminLoading}
+              disabled={adminLoading || adminLockSeconds > 0}
               style={{
                 width: '100%',
                 marginTop: '0.35rem',
@@ -398,7 +422,8 @@ export default function LandingLogin({ onAdminSuccess }) {
                 border: 'none',
                 background: 'linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)',
                 color: '#ffffff',
-                cursor: 'pointer',
+                cursor: adminLockSeconds > 0 ? 'not-allowed' : 'pointer',
+                opacity: adminLoading || adminLockSeconds > 0 ? 0.65 : 1,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -406,7 +431,7 @@ export default function LandingLogin({ onAdminSuccess }) {
                 boxShadow: '0 4px 14px rgba(59, 130, 246, 0.4)',
               }}
             >
-              <span>{adminLoading ? 'Verifying...' : 'Sign In as Admin'}</span>
+              <span>{adminLoading ? 'Verifying...' : adminLockSeconds > 0 ? `Locked (${Math.floor(adminLockSeconds / 60)}m ${String(adminLockSeconds % 60).padStart(2, '0')}s)` : 'Sign In as Admin'}</span>
               <ArrowRight size={17} />
             </button>
           </form>

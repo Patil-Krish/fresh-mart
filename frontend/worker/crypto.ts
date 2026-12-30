@@ -48,20 +48,28 @@ export function newObjectIdHex(): string {
   return randomHex(12);
 }
 
-export async function constantTimeEqualStrings(a: string, b: string): Promise<boolean> {
-  const [hashA, hashB] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(a)),
-    crypto.subtle.digest("SHA-256", encoder.encode(b)),
-  ]);
-  return crypto.subtle.timingSafeEqual(hashA, hashB);
-}
-
 export async function constantTimeEqualBytes(a: Uint8Array, b: Uint8Array): Promise<boolean> {
   const [hashA, hashB] = await Promise.all([
     crypto.subtle.digest("SHA-256", a),
     crypto.subtle.digest("SHA-256", b),
   ]);
-  return crypto.subtle.timingSafeEqual(hashA, hashB);
+  const subtleExt = crypto.subtle as unknown as {
+    timingSafeEqual?: (x: ArrayBuffer, y: ArrayBuffer) => boolean;
+  };
+  if (typeof subtleExt.timingSafeEqual === "function") {
+    return subtleExt.timingSafeEqual(hashA, hashB);
+  }
+  const viewA = new Uint8Array(hashA);
+  const viewB = new Uint8Array(hashB);
+  let diff = viewA.length ^ viewB.length;
+  for (let i = 0; i < viewA.length; i++) {
+    diff |= viewA[i] ^ viewB[i];
+  }
+  return diff === 0;
+}
+
+export async function constantTimeEqualStrings(a: string, b: string): Promise<boolean> {
+  return constantTimeEqualBytes(encoder.encode(a), encoder.encode(b));
 }
 
 export function resolveJwtSecret(env: Env): string {
@@ -170,7 +178,11 @@ export async function decryptField(
   }
 }
 
-export async function hashPassword(password: string): Promise<string> {
+export async function hashPassword(
+  password: string,
+  env?: Env,
+  precomputed?: FieldCryptoKeys
+): Promise<string> {
   const salt = randomHex(16);
   const keyMaterial = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
@@ -183,17 +195,32 @@ export async function hashPassword(password: string): Promise<string> {
     keyMaterial,
     512
   );
-  return `pbkdf2$100000$${salt}$${bytesToHex(new Uint8Array(bits))}`;
+  const pbkdf2Hash = `pbkdf2$100000$${salt}$${bytesToHex(new Uint8Array(bits))}`;
+  if (env) {
+    return encryptField(pbkdf2Hash, env, precomputed);
+  }
+  return pbkdf2Hash;
 }
 
-export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
-  if (!storedHash || typeof password !== "string") return false;
+export async function verifyPassword(
+  password: string,
+  storedHash: string,
+  env?: Env,
+  precomputed?: FieldCryptoKeys
+): Promise<boolean> {
+  if (!storedHash || typeof password !== "string" || typeof storedHash !== "string") return false;
 
-  if (!storedHash.startsWith("pbkdf2$")) {
-    return constantTimeEqualStrings(String(storedHash), password);
+  let effectiveHash = storedHash;
+  if (storedHash.startsWith("enc:v1:")) {
+    if (!env) return false;
+    effectiveHash = await decryptField(storedHash, env, precomputed);
   }
 
-  const parts = storedHash.split("$");
+  if (!effectiveHash.startsWith("pbkdf2$")) {
+    return false;
+  }
+
+  const parts = effectiveHash.split("$");
   if (parts.length !== 4) return false;
   const iterations = parseInt(parts[1], 10);
   const salt = parts[2];

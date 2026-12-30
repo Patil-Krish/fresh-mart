@@ -71,25 +71,84 @@ async function signup(req, res, next) {
   }
 }
 
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
+const expressLoginAttempts = new Map();
+
 // 2. User Login
 async function login(req, res, next) {
   try {
-    const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ success: false, message: "Email and password are required" });
+    const { email, userId, password } = req.body;
+    const rawIdentifier = email ?? userId;
+    if (typeof rawIdentifier !== "string" || typeof password !== "string" || !rawIdentifier.trim() || !password) {
+      return res.status(400).json({ success: false, message: "Email or User ID and password are required" });
     }
 
-    const normalizedEmail = String(email).trim().toLowerCase();
+    const cleanIdentifier = rawIdentifier.trim().slice(0, 100);
+    const normalizedEmail = cleanIdentifier.toLowerCase();
+    const isEmailLogin = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
+    const isHexIdLogin = /^[0-9a-f]{24}$/i.test(cleanIdentifier);
+    if (!isEmailLogin && !isHexIdLogin) {
+      return res.status(400).json({ success: false, message: "Invalid email or User ID format" });
+    }
 
     if (!isConnected()) {
       return res.status(503).json({ success: false, message: "Database temporarily unavailable" });
     }
 
-    const emailHash = blindIndex(normalizedEmail);
-    const foundUser = await User.findOne({ $or: [{ emailHash }, { email: normalizedEmail }] });
-    if (!foundUser || !verifyPassword(String(password), foundUser.password)) {
-      return res.status(401).json({ success: false, message: "Invalid email or password" });
+    const emailHash = isEmailLogin ? blindIndex(normalizedEmail) : "";
+    const attemptKey = isEmailLogin ? emailHash : blindIndex(`id:${normalizedEmail}`);
+    const nowMs = Date.now();
+    const existingAttempt = expressLoginAttempts.get(attemptKey);
+    if (existingAttempt && existingAttempt.lockedUntil > nowMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((existingAttempt.lockedUntil - nowMs) / 1000));
+      const waitMins = Math.ceil(retryAfterSeconds / 60);
+      res.setHeader("Retry-After", String(retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        locked: true,
+        attemptsRemaining: 0,
+        maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+        retryAfterSeconds,
+        message: `Account temporarily locked due to ${MAX_FAILED_LOGIN_ATTEMPTS} wrong password attempts. Try again in ${waitMins} minute${waitMins === 1 ? "" : "s"}.`
+      });
     }
+
+    const foundUser = isEmailLogin
+      ? await User.findOne({ $or: [{ emailHash }, { email: normalizedEmail }] })
+      : await User.findById(normalizedEmail);
+    if (!foundUser || !verifyPassword(String(password), foundUser.password)) {
+      const windowExpired = !existingAttempt || nowMs - existingAttempt.lastAttemptAt > LOGIN_LOCKOUT_MS || (existingAttempt.lockedUntil && existingAttempt.lockedUntil <= nowMs);
+      const nextCount = (windowExpired ? 0 : existingAttempt.failedCount) + 1;
+      const locked = nextCount >= MAX_FAILED_LOGIN_ATTEMPTS;
+      expressLoginAttempts.set(attemptKey, {
+        failedCount: nextCount,
+        lockedUntil: locked ? nowMs + LOGIN_LOCKOUT_MS : 0,
+        lastAttemptAt: nowMs
+      });
+      if (locked) {
+        const retryAfterSeconds = Math.ceil(LOGIN_LOCKOUT_MS / 1000);
+        res.setHeader("Retry-After", String(retryAfterSeconds));
+        return res.status(429).json({
+          success: false,
+          locked: true,
+          attemptsRemaining: 0,
+          maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+          retryAfterSeconds,
+          message: `Too many wrong password attempts (${MAX_FAILED_LOGIN_ATTEMPTS}/${MAX_FAILED_LOGIN_ATTEMPTS}). Account login is locked for 15 minutes.`
+        });
+      }
+      const attemptsRemaining = MAX_FAILED_LOGIN_ATTEMPTS - nextCount;
+      return res.status(401).json({
+        success: false,
+        locked: false,
+        attemptsRemaining,
+        maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+        message: `Invalid credentials. ${attemptsRemaining} ${attemptsRemaining === 1 ? "attempt" : "attempts"} remaining before temporary lockout.`
+      });
+    }
+
+    expressLoginAttempts.delete(attemptKey);
 
     // Automatically upgrade legacy plaintext passwords & unencrypted fields on login
     let needsSave = false;
