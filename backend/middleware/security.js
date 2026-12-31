@@ -75,9 +75,66 @@ function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").slice(0, 80);
 }
 
+const ALLOWED_REGION_COUNTRIES = new Set([
+  "IN", // India
+  "NP", // Nepal
+  "BT", // Bhutan
+  "BD", // Bangladesh
+  "LK", // Sri Lanka
+  "MV", // Maldives
+  "MM", // Myanmar
+  "PK", // Pakistan
+]);
+
+const REGION_RESTRICTED_MESSAGE =
+  "FreshMart registration is only available in India and nearby South Asian countries.";
+
+/**
+ * Checks proxy/edge country header (`cf-ipcountry` or `x-country-code`).
+ * When no country header is present (direct local dev / tests), resolves to
+ * `LOCAL` and allows; explicit non-regional codes are blocked.
+ */
+function checkRequestRegion(req) {
+  const raw = req?.headers?.["cf-ipcountry"] ?? req?.headers?.["x-country-code"];
+  const country = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+  if (!country) {
+    return { allowed: true, country: "LOCAL" };
+  }
+  return {
+    allowed: ALLOWED_REGION_COUNTRIES.has(country),
+    country,
+  };
+}
+
+/**
+ * Validates optional phone numbers against India (+91) and neighboring South
+ * Asian dial codes (+977, +975, +880, +94, +960, +95, +92) or local 7-11 digits.
+ */
+function isAllowedRegionalPhone(rawPhone) {
+  if (rawPhone === undefined || rawPhone === null) return true;
+  if (typeof rawPhone !== "string") return false;
+  const trimmed = rawPhone.trim();
+  if (!trimmed) return true;
+
+  let compact = trimmed.replace(/[\s\-().]/g, "");
+  if (compact.startsWith("00")) {
+    compact = `+${compact.slice(2)}`;
+  }
+
+  if (compact.startsWith("+")) {
+    return /^\+(91|977|975|880|94|960|95|92)\d{7,12}$/.test(compact);
+  }
+
+  return /^(?:91\d{10}|0?\d{7,10})$/.test(compact);
+}
+
 module.exports = {
   rateLimiter,
   noSqlSanitizer,
   securityHeaders,
-  escapeRegex
+  escapeRegex,
+  ALLOWED_REGION_COUNTRIES,
+  REGION_RESTRICTED_MESSAGE,
+  checkRequestRegion,
+  isAllowedRegionalPhone,
 };

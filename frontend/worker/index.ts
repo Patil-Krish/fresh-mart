@@ -4,6 +4,7 @@ import {
   handleDeleteAccount,
   handleGetProfile,
   handleLogin,
+  handleRegionCheck,
   handleSignup,
   handleUpdateProfile,
 } from "./routes/auth.ts";
@@ -71,6 +72,7 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
   }
 
   // Auth Routes
+  if (path === "/api/region" && method === "GET") return handleRegionCheck(request);
   if (path === "/signup" && method === "POST") return handleSignup(request, env, ctx);
   if (path === "/login" && method === "POST") return handleLogin(request, env, ctx);
 

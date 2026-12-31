@@ -5,6 +5,25 @@ export const DELIVERY_HUB = {
   name: "Powai Dark Hub #4, Mumbai",
 };
 
+/**
+ * Countries permitted for FreshMart user accounts: India and its immediate
+ * neighboring countries (Nepal, Bhutan, Bangladesh, Sri Lanka, Maldives,
+ * Myanmar, Pakistan).
+ */
+export const ALLOWED_REGION_COUNTRIES = new Set<string>([
+  "IN", // India
+  "NP", // Nepal
+  "BT", // Bhutan
+  "BD", // Bangladesh
+  "LK", // Sri Lanka
+  "MV", // Maldives
+  "MM", // Myanmar
+  "PK", // Pakistan
+]);
+
+export const REGION_RESTRICTED_MESSAGE =
+  "FreshMart registration is only available in India and nearby South Asian countries.";
+
 export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const R = 6371;
@@ -148,4 +167,54 @@ export async function readJsonBody<T = Record<string, unknown>>(request: Request
 
 export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`).slice(0, 80);
+}
+
+export interface RegionCheckResult {
+  allowed: boolean;
+  country: string;
+}
+
+/**
+ * Checks Cloudflare edge GeoIP country (`request.cf.country` or `cf-ipcountry`).
+ * Requests without GeoIP metadata (local dev / unit tests without edge headers)
+ * resolve to `LOCAL` and are allowed; any explicit country code outside
+ * `ALLOWED_REGION_COUNTRIES` (including `US`, `GB`, `XX`, `T1`, etc.) is denied.
+ */
+export function checkRequestRegion(request: Request): RegionCheckResult {
+  const cfCountry = (request as Request & { cf?: { country?: unknown } }).cf?.country;
+  const headerCountry = request.headers.get("cf-ipcountry");
+  const raw = typeof cfCountry === "string" ? cfCountry : headerCountry;
+  const country = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+
+  if (!country) {
+    return { allowed: true, country: "LOCAL" };
+  }
+
+  return {
+    allowed: ALLOWED_REGION_COUNTRIES.has(country),
+    country,
+  };
+}
+
+/**
+ * Validates optional phone numbers against India (+91) and immediate
+ * neighboring country dial codes (+977, +975, +880, +94, +960, +95, +92),
+ * or domestic 7-11 digit regional numbers without an international prefix.
+ */
+export function isAllowedRegionalPhone(rawPhone: unknown): boolean {
+  if (rawPhone === undefined || rawPhone === null) return true;
+  if (typeof rawPhone !== "string") return false;
+  const trimmed = rawPhone.trim();
+  if (!trimmed) return true;
+
+  let compact = trimmed.replace(/[\s\-().]/g, "");
+  if (compact.startsWith("00")) {
+    compact = `+${compact.slice(2)}`;
+  }
+
+  if (compact.startsWith("+")) {
+    return /^\+(91|977|975|880|94|960|95|92)\d{7,12}$/.test(compact);
+  }
+
+  return /^(?:91\d{10}|0?\d{7,10})$/.test(compact);
 }

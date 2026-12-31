@@ -13,6 +13,7 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [lockSeconds, setLockSeconds] = useState(0);
+  const [regionInfo, setRegionInfo] = useState({ allowed: true, country: '' });
 
   useEffect(() => {
     if (lockSeconds <= 0) return;
@@ -20,11 +21,31 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
     return () => clearInterval(t);
   }, [lockSeconds]);
 
+  useEffect(() => {
+    if (!isOpen || !isSignUp) return;
+    let cancelled = false;
+    fetch(apiUrl('/api/region'))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.allowed === 'boolean') {
+          setRegionInfo({ allowed: data.allowed, country: data.country || '' });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isSignUp]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isSignUp && lockSeconds > 0) return;
+    if (isSignUp && !regionInfo.allowed) {
+      setErrorMsg('FreshMart registration is only available in India and nearby South Asian countries.');
+      return;
+    }
     setErrorMsg('');
 
     if (isSignUp && (password.trim().length < 8 || password.length < 8 || password.length > 128)) {
@@ -153,11 +174,29 @@ export default function AuthModal({ isOpen, onClose, initialSignUp = true }) {
             </div>
           </div>
 
+          {isSignUp && (
+            <div
+              style={{
+                padding: '0.55rem 0.75rem',
+                borderRadius: '8px',
+                fontSize: '0.75rem',
+                fontWeight: '600',
+                background: regionInfo.allowed ? '#ecfdf5' : '#fef2f2',
+                color: regionInfo.allowed ? '#065f46' : '#b91c1c',
+                border: `1px solid ${regionInfo.allowed ? '#a7f3d0' : '#fecaca'}`,
+              }}
+            >
+              {regionInfo.allowed
+                ? 'Region: Available for India (+91) & nearby South Asian countries only.'
+                : `Registration unavailable in your detected region (${regionInfo.country || 'outside South Asia'}). India & nearby countries only.`}
+            </div>
+          )}
+
           <button
             type="submit"
-            disabled={loading || (!isSignUp && lockSeconds > 0)}
+            disabled={loading || (!isSignUp && lockSeconds > 0) || (isSignUp && !regionInfo.allowed)}
             className="btn btn-primary"
-            style={{ width: '100%', padding: '0.8rem', marginTop: '0.5rem', fontSize: '1rem', opacity: loading || (!isSignUp && lockSeconds > 0) ? 0.65 : 1 }}
+            style={{ width: '100%', padding: '0.8rem', marginTop: '0.5rem', fontSize: '1rem', opacity: loading || (!isSignUp && lockSeconds > 0) || (isSignUp && !regionInfo.allowed) ? 0.65 : 1 }}
           >
             {loading ? 'Authenticating...' : !isSignUp && lockSeconds > 0 ? `Locked (${lockSeconds}s)` : isSignUp ? 'Create My Account' : 'Sign In'}
             <ArrowRight size={17} />

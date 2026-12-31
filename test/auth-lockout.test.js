@@ -227,3 +227,279 @@ test('Worker Authentication, Encrypted Passwords & 5-Try Lockout', async (t) => 
     assert.strictEqual((await blockedGoodRes.json()).locked, true);
   });
 });
+
+const { describe: regionDescribe, test: regionTest } = require('node:test');
+
+regionDescribe('Regional Registration & Phone Restriction (India & Neighbors)', () => {
+  function createRegionEnv() {
+    const users = new Map();
+    const DB = {
+      prepare(sql) {
+        let params = [];
+        return {
+          bind(...args) {
+            params = args;
+            return this;
+          },
+          async run() {
+            if (/INSERT INTO users/i.test(sql)) {
+              const [id, name, email, email_hash, password, phone, address, role, created_at, updated_at] = params;
+              users.set(id, { id, name, email, email_hash, password, phone, address, role, created_at, updated_at });
+            } else if (/UPDATE users/i.test(sql)) {
+              const [name, phone, address, updated_at, id] = params;
+              const existing = users.get(id);
+              if (existing) {
+                users.set(id, { ...existing, name, phone, address, updated_at });
+              }
+            }
+            return { meta: { changes: 1 } };
+          },
+          async first() {
+            if (/SELECT .* FROM users WHERE email_hash = \? OR email = \?/i.test(sql)) {
+              const [emailHash, email] = params;
+              for (const row of users.values()) {
+                if (row.email_hash === emailHash || row.email === email) return row;
+              }
+              return null;
+            }
+            if (/SELECT .* FROM users WHERE id = \?/i.test(sql)) {
+              return users.get(params[0]) || null;
+            }
+            return null;
+          },
+          async all() {
+            return { results: [] };
+          },
+        };
+      },
+      async batch() {
+        return [];
+      },
+    };
+    const limiter = { async limit() { return { success: true }; } };
+    return {
+      users,
+      env: {
+        DB,
+        AUTH_LIMITER: limiter,
+        API_LIMITER: limiter,
+        JWT_SECRET: 'region-test-jwt-secret-key-32chars-minimum-2026-secure',
+        ENCRYPTION_SECRET: 'region-test-aes-secret-key-32chars-minimum-2026-secure',
+        ADMIN_EMAILS: '',
+        RESEND_API_KEY: '',
+        EMAIL_FROM: '',
+      },
+      ctx: { waitUntil() {}, passThroughOnException() {} },
+    };
+  }
+
+  regionTest('checkRequestRegion and isAllowedRegionalPhone enforce India & immediate neighbors only', async () => {
+    const security = await import('../frontend/worker/security.ts');
+    const backendSecurity = require('../backend/middleware/security');
+
+    for (const code of ['IN', 'NP', 'BT', 'BD', 'LK', 'MV', 'MM', 'PK']) {
+      const req = new Request('https://freshmart.local/signup', { headers: { 'cf-ipcountry': code } });
+      assert.strictEqual(security.checkRequestRegion(req).allowed, true, `Worker should allow ${code}`);
+      assert.strictEqual(
+        backendSecurity.checkRequestRegion({ headers: { 'cf-ipcountry': code } }).allowed,
+        true,
+        `Express should allow ${code}`
+      );
+    }
+
+    for (const blocked of ['US', 'GB', 'DE', 'AU', 'AE', 'CA', 'XX', 'T1']) {
+      const req = new Request('https://freshmart.local/signup', { headers: { 'cf-ipcountry': blocked } });
+      const res = security.checkRequestRegion(req);
+      assert.strictEqual(res.allowed, false, `Worker should block ${blocked}`);
+      assert.strictEqual(res.country, blocked);
+      assert.strictEqual(
+        backendSecurity.checkRequestRegion({ headers: { 'cf-ipcountry': blocked } }).allowed,
+        false,
+        `Express should block ${blocked}`
+      );
+    }
+
+    for (const validPhone of [
+      undefined,
+      '',
+      '+91 98765 43210',
+      '9876543210',
+      '+977 9841234567',
+      '+975 17123456',
+      '+880 1712345678',
+      '+94 771234567',
+      '+960 7771234',
+      '+95 912345678',
+      '+92 3001234567',
+    ]) {
+      assert.strictEqual(security.isAllowedRegionalPhone(validPhone), true, `Should accept ${validPhone}`);
+      assert.strictEqual(backendSecurity.isAllowedRegionalPhone(validPhone), true, `Express accept ${validPhone}`);
+    }
+
+    for (const badPhone of ['+1 415 555 0199', '001 415 555 0199', '+44 7700 900077', '+86 13800138000', '15551234567', 'not-a-phone']) {
+      assert.strictEqual(security.isAllowedRegionalPhone(badPhone), false, `Should reject ${badPhone}`);
+      assert.strictEqual(backendSecurity.isAllowedRegionalPhone(badPhone), false, `Express reject ${badPhone}`);
+    }
+  });
+
+  regionTest('Worker GET /api/region, POST /signup, and PUT /api/me enforce regional restrictions', async () => {
+    const authMod = await import('../frontend/worker/routes/auth.ts');
+    const { users, env, ctx } = createRegionEnv();
+
+    // GET /api/region reflects edge country
+    const usRegionRes = await authMod.handleRegionCheck(
+      new Request('https://freshmart.local/api/region', { headers: { 'cf-ipcountry': 'US' } })
+    );
+    assert.strictEqual(usRegionRes.status, 200);
+    assert.strictEqual((await usRegionRes.json()).allowed, false);
+
+    const inRegionRes = await authMod.handleRegionCheck(
+      new Request('https://freshmart.local/api/region', { headers: { 'cf-ipcountry': 'IN' } })
+    );
+    assert.strictEqual((await inRegionRes.json()).allowed, true);
+
+    // Block signup from outside India & neighbors (US header & cf.country = DE)
+    const blockedHeaderRes = await authMod.handleSignup(
+      new Request('https://freshmart.local/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-ipcountry': 'US' },
+        body: JSON.stringify({ name: 'Outside User', email: 'us@example.com', password: 'ValidPass#2026' }),
+      }),
+      env,
+      ctx
+    );
+    assert.strictEqual(blockedHeaderRes.status, 403);
+    assert.strictEqual((await blockedHeaderRes.json()).code, 'REGION_RESTRICTED');
+
+    const cfReq = new Request('https://freshmart.local/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Euro User', email: 'de@example.com', password: 'ValidPass#2026' }),
+    });
+    Object.defineProperty(cfReq, 'cf', { value: { country: 'DE' } });
+    const blockedCfRes = await authMod.handleSignup(cfReq, env, ctx);
+    assert.strictEqual(blockedCfRes.status, 403);
+    assert.strictEqual(users.size, 0);
+
+    // Reject foreign +1 phone number even when header is IN
+    const foreignPhoneRes = await authMod.handleSignup(
+      new Request('https://freshmart.local/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-ipcountry': 'IN' },
+        body: JSON.stringify({
+          name: 'Bad Phone User',
+          email: 'badphone@example.com',
+          password: 'ValidPass#2026',
+          phone: '+1 415 555 0199',
+        }),
+      }),
+      env,
+      ctx
+    );
+    assert.strictEqual(foreignPhoneRes.status, 400);
+    assert.strictEqual(users.size, 0);
+
+    // Allow India (IN) and Neighbor (NP) registrations with regional phones
+    const okInRes = await authMod.handleSignup(
+      new Request('https://freshmart.local/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-ipcountry': 'IN' },
+        body: JSON.stringify({
+          name: 'Aarav India',
+          email: 'aarav.in@example.com',
+          password: 'ValidPass#2026',
+          phone: '+91 98765 43210',
+        }),
+      }),
+      env,
+      ctx
+    );
+    assert.strictEqual(okInRes.status, 201);
+    const inBody = await okInRes.json();
+    assert.ok(inBody.token);
+
+    const okNpRes = await authMod.handleSignup(
+      new Request('https://freshmart.local/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-ipcountry': 'NP' },
+        body: JSON.stringify({
+          name: 'Sita Nepal',
+          email: 'sita.np@example.com',
+          password: 'ValidPass#2026',
+          phone: '+977 9841234567',
+        }),
+      }),
+      env,
+      ctx
+    );
+    assert.strictEqual(okNpRes.status, 201);
+    assert.strictEqual(users.size, 2);
+
+    // Reject foreign phone update via PUT /api/me while allowing regional phone update
+    const badProfileRes = await authMod.handleUpdateProfile(
+      new Request('https://freshmart.local/api/me', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${inBody.token}` },
+        body: JSON.stringify({ phone: '+44 7700 900077' }),
+      }),
+      env
+    );
+    assert.strictEqual(badProfileRes.status, 400);
+
+    const okProfileRes = await authMod.handleUpdateProfile(
+      new Request('https://freshmart.local/api/me', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${inBody.token}` },
+        body: JSON.stringify({ phone: '+91 98201 11223' }),
+      }),
+      env
+    );
+    assert.strictEqual(okProfileRes.status, 200);
+  });
+
+  regionTest('Express authController.signup blocks non-regional GeoIP and foreign phones', async () => {
+    if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+      process.env.JWT_SECRET = 'express-unit-test-jwt-secret-32chars-minimum-2026-ok';
+    }
+    if (!process.env.ENCRYPTION_SECRET || process.env.ENCRYPTION_SECRET.length < 32) {
+      process.env.ENCRYPTION_SECRET = 'express-unit-test-aes-secret-32chars-minimum-2026-ok';
+    }
+    const authController = require('../backend/controllers/authController');
+
+    const invoke = async (headers, body) => {
+      let statusCode = 200;
+      let jsonPayload = null;
+      const req = { headers, body };
+      const res = {
+        status(code) {
+          statusCode = code;
+          return this;
+        },
+        json(payload) {
+          jsonPayload = payload;
+          return this;
+        },
+      };
+      await authController.signup(req, res);
+      return { statusCode, jsonPayload };
+    };
+
+    const usRes = await invoke(
+      { 'cf-ipcountry': 'US' },
+      { name: 'Outside Express', email: 'us.express@example.com', password: 'ValidPass#2026' }
+    );
+    assert.strictEqual(usRes.statusCode, 403);
+    assert.strictEqual(usRes.jsonPayload.code, 'REGION_RESTRICTED');
+
+    const foreignPhoneRes = await invoke(
+      { 'cf-ipcountry': 'IN' },
+      {
+        name: 'Bad Phone Express',
+        email: 'bad.express@example.com',
+        password: 'ValidPass#2026',
+        phone: '+1 415 555 0199',
+      }
+    );
+    assert.strictEqual(foreignPhoneRes.statusCode, 400);
+  });
+});

@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const User = require("../models/User");
 const LoginAttempt = require("../models/LoginAttempt");
 const { hashPassword, encryptPasswordHash, verifyPassword, generateToken, blindIndex, encryptField, decryptField } = require("../middleware/auth");
+const { checkRequestRegion, isAllowedRegionalPhone, REGION_RESTRICTED_MESSAGE } = require("../middleware/security");
 const { isConnected } = require("../config/db");
 
 // 1. User Registration (Signup)
@@ -28,6 +29,24 @@ async function signup(req, res, next) {
       return res.status(400).json({
         success: false,
         message: "Password must be 8 to 128 non-blank characters long",
+      });
+    }
+
+    const region = checkRequestRegion(req);
+    if (!region.allowed) {
+      return res.status(403).json({
+        success: false,
+        code: "REGION_RESTRICTED",
+        country: region.country,
+        message: REGION_RESTRICTED_MESSAGE,
+      });
+    }
+
+    if (req.body?.phone !== undefined && req.body?.phone !== null && !isAllowedRegionalPhone(req.body.phone)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Only India (+91) and nearby South Asian (+977, +975, +880, +94, +960, +95, +92) or local phone numbers are accepted.",
       });
     }
 
@@ -232,6 +251,13 @@ async function updateProfile(req, res, next) {
     }
 
     const { name, phone, address } = req.body;
+    if (phone !== undefined && !isAllowedRegionalPhone(phone)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Only India (+91) and nearby South Asian (+977, +975, +880, +94, +960, +95, +92) or local phone numbers are accepted.",
+      });
+    }
     const updates = {};
     // role, email, and password cannot be changed through this endpoint
     if (name) updates.name = String(name).trim().slice(0, 60);

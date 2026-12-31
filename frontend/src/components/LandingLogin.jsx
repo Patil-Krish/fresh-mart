@@ -26,6 +26,7 @@ export default function LandingLogin({ onAdminSuccess }) {
   const [custLoading, setCustLoading] = useState(false);
   const [custError, setCustError] = useState('');
   const [custLockSeconds, setCustLockSeconds] = useState(0);
+  const [regionInfo, setRegionInfo] = useState({ allowed: true, country: '' });
 
   // Admin Use state
   const [adminEmail, setAdminEmail] = useState('');
@@ -43,9 +44,29 @@ export default function LandingLogin({ onAdminSuccess }) {
     return () => clearInterval(t);
   }, [custLockSeconds, adminLockSeconds]);
 
+  useEffect(() => {
+    if (customerMode !== 'signup') return;
+    let cancelled = false;
+    fetch(apiUrl('/api/region'))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.allowed === 'boolean') {
+          setRegionInfo({ allowed: data.allowed, country: data.country || '' });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [customerMode]);
+
   const handleCustomerSubmit = async (e) => {
     e.preventDefault();
     if (customerMode === 'login' && custLockSeconds > 0) return;
+    if (customerMode === 'signup' && !regionInfo.allowed) {
+      setCustError('FreshMart registration is only available in India and nearby South Asian countries.');
+      return;
+    }
     setCustError('');
 
     if (customerMode === 'signup' && (custPassword.trim().length < 8 || custPassword.length < 8 || custPassword.length > 128)) {
@@ -283,19 +304,36 @@ export default function LandingLogin({ onAdminSuccess }) {
             </div>
 
             {customerMode === 'signup' && (
-              <div>
-                <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '0.3rem' }}>Phone Number (Optional)</label>
-                <div style={{ position: 'relative' }}>
-                  <Phone size={15} color="#94a3b8" style={{ position: 'absolute', left: '0.8rem', top: '50%', transform: 'translateY(-50%)' }} />
-                  <input
-                    type="tel"
-                    placeholder="+91 98765 43210"
-                    value={custPhone}
-                    onChange={(e) => setCustPhone(e.target.value)}
-                    style={{ width: '100%', padding: '0.6rem 0.75rem 0.6rem 2.3rem', borderRadius: '10px', border: '1.5px solid #e2e8f0', fontSize: '0.88rem' }}
-                  />
+              <>
+                <div>
+                  <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '0.3rem' }}>Phone Number (Optional — India / Nearby)</label>
+                  <div style={{ position: 'relative' }}>
+                    <Phone size={15} color="#94a3b8" style={{ position: 'absolute', left: '0.8rem', top: '50%', transform: 'translateY(-50%)' }} />
+                    <input
+                      type="tel"
+                      placeholder="+91 98765 43210"
+                      value={custPhone}
+                      onChange={(e) => setCustPhone(e.target.value)}
+                      style={{ width: '100%', padding: '0.6rem 0.75rem 0.6rem 2.3rem', borderRadius: '10px', border: '1.5px solid #e2e8f0', fontSize: '0.88rem' }}
+                    />
+                  </div>
                 </div>
-              </div>
+                <div
+                  style={{
+                    padding: '0.5rem 0.7rem',
+                    borderRadius: '8px',
+                    fontSize: '0.74rem',
+                    fontWeight: '600',
+                    background: regionInfo.allowed ? '#ecfdf5' : '#fef2f2',
+                    color: regionInfo.allowed ? '#065f46' : '#b91c1c',
+                    border: `1px solid ${regionInfo.allowed ? '#a7f3d0' : '#fecaca'}`,
+                  }}
+                >
+                  {regionInfo.allowed
+                    ? 'Available for India (+91) and nearby South Asian countries only.'
+                    : `Registration unavailable in ${regionInfo.country || 'your region'}. India & nearby countries only.`}
+                </div>
+              </>
             )}
 
             <button

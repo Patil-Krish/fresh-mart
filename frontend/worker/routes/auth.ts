@@ -12,7 +12,16 @@ import {
   type AuthPayload,
 } from "../crypto.ts";
 import { recordActivity, toSafeUserObject, toSessionUserObject, withD1Retry, type UserRow } from "../db.ts";
-import { checkRateLimit, clientIp, jsonResponse, readJsonBody } from "../security.ts";
+import {
+  ALLOWED_REGION_COUNTRIES,
+  REGION_RESTRICTED_MESSAGE,
+  checkRateLimit,
+  checkRequestRegion,
+  clientIp,
+  isAllowedRegionalPhone,
+  jsonResponse,
+  readJsonBody,
+} from "../security.ts";
 
 const ALLOWED_CLIENT_ACTIONS = new Set([
   "CART_ADD",
@@ -110,12 +119,45 @@ export async function requireAdminUser(
   };
 }
 
+export async function handleRegionCheck(request: Request): Promise<Response> {
+  const region = checkRequestRegion(request);
+  return jsonResponse({
+    success: true,
+    allowed: region.allowed,
+    country: region.country,
+    allowedCountries: Array.from(ALLOWED_REGION_COUNTRIES),
+    message: region.allowed ? "Region supported" : REGION_RESTRICTED_MESSAGE,
+  });
+}
+
 export async function handleSignup(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const allowed = await checkRateLimit(env.AUTH_LIMITER, `signup:${clientIp(request)}`);
   if (!allowed) {
     return jsonResponse(
       { success: false, message: "Too many signup attempts. Please slow down and try again shortly." },
       429
+    );
+  }
+
+  const region = checkRequestRegion(request);
+  if (!region.allowed) {
+    ctx.waitUntil(
+      recordActivity(
+        request,
+        env,
+        "SIGNUP_BLOCKED_REGION",
+        { country: region.country },
+        { id: "region-block", email: "region-blocked" }
+      )
+    );
+    return jsonResponse(
+      {
+        success: false,
+        code: "REGION_RESTRICTED",
+        country: region.country,
+        message: REGION_RESTRICTED_MESSAGE,
+      },
+      403
     );
   }
 
@@ -132,6 +174,17 @@ export async function handleSignup(request: Request, env: Env, ctx: ExecutionCon
   const password = body?.password;
   const phone = body?.phone;
   const address = body?.address;
+
+  if (phone !== undefined && phone !== null && !isAllowedRegionalPhone(phone)) {
+    return jsonResponse(
+      {
+        success: false,
+        message:
+          "Only India (+91) and nearby South Asian (+977, +975, +880, +94, +960, +95, +92) or local phone numbers are accepted.",
+      },
+      400
+    );
+  }
 
   if (typeof name !== "string" || typeof email !== "string" || typeof password !== "string") {
     return jsonResponse({ success: false, message: "Name, email, and password are required" }, 400);
@@ -462,6 +515,17 @@ export async function handleUpdateProfile(request: Request, env: Env): Promise<R
 
   if (!existing) {
     return jsonResponse({ success: false, message: "User not found" }, 404);
+  }
+
+  if (body?.phone !== undefined && !isAllowedRegionalPhone(body.phone)) {
+    return jsonResponse(
+      {
+        success: false,
+        message:
+          "Only India (+91) and nearby South Asian (+977, +975, +880, +94, +960, +95, +92) or local phone numbers are accepted.",
+      },
+      400
+    );
   }
 
   const nextName = body?.name ? String(body.name).trim().slice(0, 60) : existing.name;
