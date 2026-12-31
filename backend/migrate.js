@@ -3,13 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { connectDB, isConnected, USERS_FILE } = require("./db");
 const User = require("./models/User");
-const crypto = require("crypto");
-
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, "sha512").toString("hex");
-  return `pbkdf2$100000$${salt}$${hash}`;
-}
+const { blindIndex, encryptField, encryptPasswordHash } = require("./middleware/auth");
 
 async function migrate() {
   await connectDB();
@@ -28,18 +22,24 @@ async function migrate() {
 
   for (const u of users) {
     const email = u.email.trim().toLowerCase();
-    const existing = await User.findOne({ email });
-    const passwordHash = u.password.startsWith("pbkdf2$") ? u.password : hashPassword(u.password);
+    const emailHash = blindIndex(email);
+    const existing = await User.findOne({ $or: [{ emailHash }, { email }] });
+    const encryptedPass = u.password.startsWith("enc:v1:")
+      ? u.password
+      : u.password.startsWith("pbkdf2$")
+      ? encryptField(u.password)
+      : encryptPasswordHash(u.password);
 
     if (!existing) {
       await User.create({
         name: u.name || "Customer",
-        email,
-        password: passwordHash
+        email: encryptField(email),
+        emailHash,
+        password: encryptedPass
       });
-      console.log(`+ Migrated user ${email}`);
+      console.log(`+ Migrated encrypted user ${u.name || "Customer"}`);
     } else {
-      console.log(`= User ${email} already in MongoDB`);
+      console.log(`= User ${u.name || "Customer"} already in MongoDB`);
     }
   }
 

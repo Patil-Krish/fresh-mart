@@ -101,6 +101,10 @@ const orderSchema = new mongoose.Schema(
     riderPhone: {
       type: String,
       default: "+91 98251 44320"
+    },
+    clientOrderKey: {
+      type: String,
+      default: undefined
     }
   },
   {
@@ -110,6 +114,11 @@ const orderSchema = new mongoose.Schema(
 
 // High-speed indexes for instantaneous lookup under rush traffic
 orderSchema.index({ userEmail: 1, createdAt: -1 });
+orderSchema.index({ userId: 1, createdAt: -1 });
+orderSchema.index(
+  { userId: 1, clientOrderKey: 1 },
+  { unique: true, partialFilterExpression: { clientOrderKey: { $type: "string" } } }
+);
 orderSchema.index({ status: 1 });
 orderSchema.index({ createdAt: -1 });
 

@@ -1,5 +1,7 @@
+const mongoose = require("mongoose");
 const User = require("../models/User");
-const { hashPassword, verifyPassword, generateToken, blindIndex, encryptField, decryptField } = require("../middleware/auth");
+const LoginAttempt = require("../models/LoginAttempt");
+const { hashPassword, encryptPasswordHash, verifyPassword, generateToken, blindIndex, encryptField, decryptField } = require("../middleware/auth");
 const { isConnected } = require("../config/db");
 
 // 1. User Registration (Signup)
@@ -7,22 +9,25 @@ async function signup(req, res, next) {
   try {
     const { name, email, password, phone, address } = req.body;
 
-    if (!name || !email || !password) {
+    if (typeof name !== "string" || typeof email !== "string" || typeof password !== "string") {
       return res.status(400).json({ success: false, message: "Name, email, and password are required" });
     }
 
-    const cleanName = String(name).trim().slice(0, 60);
-    const normalizedEmail = String(email).trim().toLowerCase().slice(0, 100);
+    const cleanName = name.trim().slice(0, 60);
+    const normalizedEmail = email.trim().toLowerCase().slice(0, 100);
+    if (cleanName.length < 2) {
+      return res.status(400).json({ success: false, message: "Name must be at least 2 characters long" });
+    }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(normalizedEmail)) {
       return res.status(400).json({ success: false, message: "Invalid email format" });
     }
 
-    if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+    if (password.trim().length < 8 || password.length < 8 || password.length > 128) {
       return res.status(400).json({
         success: false,
-        message: "Password must be 8 to 128 characters long",
+        message: "Password must be 8 to 128 non-blank characters long",
       });
     }
 
@@ -36,7 +41,7 @@ async function signup(req, res, next) {
       return res.status(409).json({ success: false, message: "An account with this email already exists" });
     }
 
-    const hashedPassword = hashPassword(password);
+    const hashedPassword = encryptPasswordHash(password);
     const newUser = await User.create({
       name: cleanName,
       email: encryptField(normalizedEmail),
@@ -73,9 +78,8 @@ async function signup(req, res, next) {
 
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
-const expressLoginAttempts = new Map();
 
-// 2. User Login
+// 2. User Login (Persistent MongoDB lockout + AES-GCM encrypted password hash)
 async function login(req, res, next) {
   try {
     const { email, userId, password } = req.body;
@@ -87,7 +91,7 @@ async function login(req, res, next) {
     const cleanIdentifier = rawIdentifier.trim().slice(0, 100);
     const normalizedEmail = cleanIdentifier.toLowerCase();
     const isEmailLogin = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
-    const isHexIdLogin = /^[0-9a-f]{24}$/i.test(cleanIdentifier);
+    const isHexIdLogin = /^[0-9a-f]{24}$/i.test(cleanIdentifier) && mongoose.isValidObjectId(cleanIdentifier);
     if (!isEmailLogin && !isHexIdLogin) {
       return res.status(400).json({ success: false, message: "Invalid email or User ID format" });
     }
@@ -99,9 +103,9 @@ async function login(req, res, next) {
     const emailHash = isEmailLogin ? blindIndex(normalizedEmail) : "";
     const attemptKey = isEmailLogin ? emailHash : blindIndex(`id:${normalizedEmail}`);
     const nowMs = Date.now();
-    const existingAttempt = expressLoginAttempts.get(attemptKey);
-    if (existingAttempt && existingAttempt.lockedUntil > nowMs) {
-      const retryAfterSeconds = Math.max(1, Math.ceil((existingAttempt.lockedUntil - nowMs) / 1000));
+    const existingAttempt = await LoginAttempt.findOne({ emailHash: attemptKey }).lean();
+    if (existingAttempt && existingAttempt.lockedUntil && new Date(existingAttempt.lockedUntil).getTime() > nowMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((new Date(existingAttempt.lockedUntil).getTime() - nowMs) / 1000));
       const waitMins = Math.ceil(retryAfterSeconds / 60);
       res.setHeader("Retry-After", String(retryAfterSeconds));
       return res.status(429).json({
@@ -118,14 +122,22 @@ async function login(req, res, next) {
       ? await User.findOne({ $or: [{ emailHash }, { email: normalizedEmail }] })
       : await User.findById(normalizedEmail);
     if (!foundUser || !verifyPassword(String(password), foundUser.password)) {
-      const windowExpired = !existingAttempt || nowMs - existingAttempt.lastAttemptAt > LOGIN_LOCKOUT_MS || (existingAttempt.lockedUntil && existingAttempt.lockedUntil <= nowMs);
+      const prevAttemptMs = existingAttempt?.lastAttemptAt ? new Date(existingAttempt.lastAttemptAt).getTime() : 0;
+      const prevLockExpired = existingAttempt?.lockedUntil ? new Date(existingAttempt.lockedUntil).getTime() <= nowMs : false;
+      const windowExpired = !existingAttempt || nowMs - prevAttemptMs > LOGIN_LOCKOUT_MS || prevLockExpired;
       const nextCount = (windowExpired ? 0 : existingAttempt.failedCount) + 1;
       const locked = nextCount >= MAX_FAILED_LOGIN_ATTEMPTS;
-      expressLoginAttempts.set(attemptKey, {
-        failedCount: nextCount,
-        lockedUntil: locked ? nowMs + LOGIN_LOCKOUT_MS : 0,
-        lastAttemptAt: nowMs
-      });
+      await LoginAttempt.findOneAndUpdate(
+        { emailHash: attemptKey },
+        {
+          $set: {
+            failedCount: nextCount,
+            lockedUntil: locked ? new Date(nowMs + LOGIN_LOCKOUT_MS) : null,
+            lastAttemptAt: new Date(nowMs)
+          }
+        },
+        { upsert: true }
+      );
       if (locked) {
         const retryAfterSeconds = Math.ceil(LOGIN_LOCKOUT_MS / 1000);
         res.setHeader("Retry-After", String(retryAfterSeconds));
@@ -148,17 +160,19 @@ async function login(req, res, next) {
       });
     }
 
-    expressLoginAttempts.delete(attemptKey);
+    await LoginAttempt.deleteOne({ emailHash: attemptKey });
 
-    // Automatically upgrade legacy plaintext passwords & unencrypted fields on login
+    // Automatically upgrade bare pbkdf2$ passwords & unencrypted PII fields to enc:v1: AES-256-GCM on login
     let needsSave = false;
-    if (!foundUser.password.startsWith("pbkdf2$")) {
-      foundUser.password = hashPassword(String(password));
+    if (!foundUser.password.startsWith("enc:v1:")) {
+      foundUser.password = encryptPasswordHash(String(password));
       needsSave = true;
     }
+    const resolvedPlainEmail = (decryptField(foundUser.email) || normalizedEmail).trim().toLowerCase();
+    const resolvedEmailHash = blindIndex(resolvedPlainEmail);
     if (!foundUser.emailHash || !foundUser.email.startsWith("enc:v1:")) {
-      foundUser.email = encryptField(normalizedEmail);
-      foundUser.emailHash = emailHash;
+      foundUser.email = encryptField(resolvedPlainEmail);
+      foundUser.emailHash = resolvedEmailHash;
       if (foundUser.phone && !foundUser.phone.startsWith("enc:v1:")) foundUser.phone = encryptField(foundUser.phone);
       if (foundUser.address && !foundUser.address.startsWith("enc:v1:")) foundUser.address = encryptField(foundUser.address);
       needsSave = true;
@@ -167,7 +181,7 @@ async function login(req, res, next) {
       await foundUser.save();
     }
 
-    const plainEmail = decryptField(foundUser.email) || normalizedEmail;
+    const plainEmail = decryptField(foundUser.email) || resolvedPlainEmail;
     const token = generateToken({
       id: foundUser._id.toString(),
       email: plainEmail,
@@ -178,8 +192,8 @@ async function login(req, res, next) {
     const { recordActivity } = require("./activityController");
     await recordActivity(req, "USER_LOGIN", {
       name: foundUser.name,
-      emailHash
-    }, { id: foundUser._id.toString(), email: emailHash });
+      emailHash: resolvedEmailHash
+    }, { id: foundUser._id.toString(), email: resolvedEmailHash });
 
     return res.json({
       success: true,

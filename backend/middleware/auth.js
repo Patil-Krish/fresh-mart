@@ -59,21 +59,19 @@ function hashPassword(password) {
   return `pbkdf2$100000$${salt}$${hash}`;
 }
 
-function verifyPassword(password, storedHash) {
-  if (!storedHash || typeof password !== "string") return false;
+function encryptPasswordHash(password) {
+  return encryptField(hashPassword(password));
+}
 
-  if (!storedHash.startsWith("pbkdf2$")) {
-    const a = Buffer.from(String(storedHash));
-    const b = Buffer.from(password);
-    if (a.length !== b.length) return false;
-    try {
-      return crypto.timingSafeEqual(a, b);
-    } catch {
-      return false;
-    }
+function verifyPassword(password, storedHash) {
+  if (!storedHash || typeof password !== "string" || typeof storedHash !== "string") return false;
+
+  const effectiveHash = storedHash.startsWith("enc:v1:") ? decryptField(storedHash) : storedHash;
+  if (!effectiveHash || !effectiveHash.startsWith("pbkdf2$")) {
+    return false;
   }
 
-  const parts = storedHash.split("$");
+  const parts = effectiveHash.split("$");
   if (parts.length !== 4) return false;
 
   const iterations = parseInt(parts[1], 10);
@@ -135,13 +133,29 @@ function optionalAuth(req, res, next) {
   next();
 }
 
-function requireAuth(req, res, next) {
-  const payload = verifyAuthToken(readBearerToken(req));
-  if (!payload) {
-    return res.status(401).json({ success: false, message: "Authentication required. Please log in." });
+async function requireAuth(req, res, next) {
+  try {
+    const payload = verifyAuthToken(readBearerToken(req));
+    if (!payload || !payload.id) {
+      return res.status(401).json({ success: false, message: "Authentication required. Please log in." });
+    }
+    const { isConnected } = require("../config/db");
+    if (isConnected()) {
+      const user = await User.findById(payload.id).select("role email name").lean();
+      if (!user) {
+        return res.status(401).json({ success: false, message: "Session expired or invalid" });
+      }
+      req.user = {
+        ...payload,
+        role: user.role || "user"
+      };
+    } else {
+      req.user = payload;
+    }
+    next();
+  } catch (err) {
+    next(err);
   }
-  req.user = payload;
-  next();
 }
 
 async function requireAdmin(req, res, next) {
@@ -170,6 +184,7 @@ async function requireAdmin(req, res, next) {
 
 module.exports = {
   hashPassword,
+  encryptPasswordHash,
   verifyPassword,
   generateToken,
   verifyAuthToken,

@@ -122,11 +122,46 @@ async function createOrder(req, res, next) {
       return res.status(503).json({ success: false, message: "Database temporarily unavailable" });
     }
 
-    const sanitizedItems = [];
-    let computedTotal = 0;
+    const userId = req.user ? req.user.id : "guest";
+    const userEmail = req.user ? req.user.email : "guest@freshmart.com";
+    const rawKey = req.headers["idempotency-key"] || req.body.clientOrderKey || "";
+    const clientOrderKey = String(rawKey).trim().slice(0, 80);
 
+    if (clientOrderKey) {
+      const existingOrder = await Order.findOne({ userId, clientOrderKey }).lean();
+      if (existingOrder) {
+        return res.json({
+          success: true,
+          deduplicated: true,
+          message: "Order already confirmed!",
+          order: existingOrder
+        });
+      }
+    }
+
+    const rawDestLat = req.body.dest_lat !== undefined ? Number(req.body.dest_lat) : Number(req.body.deliveryCoordinates?.lat);
+    const rawDestLng = req.body.dest_lng !== undefined ? Number(req.body.dest_lng) : Number(req.body.deliveryCoordinates?.lng);
+    const hasExplicitDest = req.body.dest_lat !== undefined || req.body.deliveryCoordinates !== undefined;
+
+    if (hasExplicitDest && !isValidCoord(rawDestLat, rawDestLng)) {
+      return res.status(400).json({ success: false, message: "Invalid delivery coordinates" });
+    }
+
+    const destCoords = hasExplicitDest
+      ? { lat: rawDestLat, lng: rawDestLng }
+      : { lat: 19.1176, lng: 72.9060 };
+
+    const distanceFromHubKm = haversineKm(DELIVERY_HUB.lat, DELIVERY_HUB.lng, destCoords.lat, destCoords.lng);
+    if (distanceFromHubKm > DELIVERY_HUB.maxRadiusKm) {
+      return res.status(400).json({
+        success: false,
+        message: `Delivery address is ${distanceFromHubKm.toFixed(1)} km away, outside our ${DELIVERY_HUB.maxRadiusKm} km delivery area.`
+      });
+    }
+
+    const aggregated = new Map();
     for (const item of items) {
-      const qty = Math.min(20, Math.max(1, Number(item.quantity) || 1));
+      const qty = Math.min(20, Math.max(1, Math.floor(Number(item.quantity) || 1)));
       let product = null;
       if (item.productId && mongoose.isValidObjectId(item.productId)) {
         product = await Product.findById(item.productId).lean();
@@ -158,42 +193,29 @@ async function createOrder(req, res, next) {
         });
       }
 
-      const itemPrice = product.price;
-      const itemName = product.name;
-      const itemUnit = product.unit || "";
-      const itemImage = product.image || "";
+      const key = product._id.toString();
+      const prev = aggregated.get(key);
+      if (prev) prev.qty += qty;
+      else aggregated.set(key, { product, qty });
+    }
 
-      computedTotal += itemPrice * qty;
+    const sanitizedItems = [];
+    let computedTotal = 0;
+    for (const { product, qty } of aggregated.values()) {
+      if (!product.inStock || product.stock < qty) {
+        const available = Math.max(0, Number(product.stock || 0));
+        return res.status(409).json({
+          success: false,
+          message: available === 0 ? `${product.name} is currently out of stock.` : `Only ${available} left in stock for ${product.name}.`
+        });
+      }
+      computedTotal += product.price * qty;
       sanitizedItems.push({
-        name: itemName,
-        price: itemPrice,
+        name: product.name,
+        price: product.price,
         quantity: qty,
-        unit: itemUnit,
-        image: itemImage
-      });
-    }
-
-    const orderId = "FM-" + crypto.randomBytes(8).toString("hex");
-    const userId = req.user ? req.user.id : "guest";
-    const userEmail = req.user ? req.user.email : "guest@freshmart.com";
-
-    const rawDestLat = req.body.dest_lat !== undefined ? Number(req.body.dest_lat) : Number(req.body.deliveryCoordinates?.lat);
-    const rawDestLng = req.body.dest_lng !== undefined ? Number(req.body.dest_lng) : Number(req.body.deliveryCoordinates?.lng);
-    const hasExplicitDest = req.body.dest_lat !== undefined || req.body.deliveryCoordinates !== undefined;
-
-    if (hasExplicitDest && !isValidCoord(rawDestLat, rawDestLng)) {
-      return res.status(400).json({ success: false, message: "Invalid delivery coordinates" });
-    }
-
-    const destCoords = hasExplicitDest
-      ? { lat: rawDestLat, lng: rawDestLng }
-      : { lat: 19.1176, lng: 72.9060 };
-
-    const distanceFromHubKm = haversineKm(DELIVERY_HUB.lat, DELIVERY_HUB.lng, destCoords.lat, destCoords.lng);
-    if (distanceFromHubKm > DELIVERY_HUB.maxRadiusKm) {
-      return res.status(400).json({
-        success: false,
-        message: `Delivery address is ${distanceFromHubKm.toFixed(1)} km away, outside our ${DELIVERY_HUB.maxRadiusKm} km delivery area.`
+        unit: product.unit || "",
+        image: product.image || ""
       });
     }
 
@@ -202,6 +224,30 @@ async function createOrder(req, res, next) {
       return res.status(400).json({ success: false, message: totals.message });
     }
 
+    const decremented = [];
+    try {
+      for (const { product, qty } of aggregated.values()) {
+        const updated = await Product.findOneAndUpdate(
+          { _id: product._id, inStock: true, stock: { $gte: qty } },
+          { $inc: { stock: -qty } },
+          { returnDocument: "after" }
+        );
+        if (!updated) {
+          throw Object.assign(new Error(`${product.name} just ran out of stock.`), { statusCode: 409 });
+        }
+        decremented.push({ id: product._id, qty });
+        if (updated.stock <= 0) {
+          await Product.updateOne({ _id: updated._id }, { $set: { inStock: false, stock: 0 } });
+        }
+      }
+    } catch (stockErr) {
+      for (const d of decremented) {
+        await Product.updateOne({ _id: d.id }, { $inc: { stock: d.qty }, $set: { inStock: true } });
+      }
+      return res.status(stockErr.statusCode || 409).json({ success: false, message: stockErr.message });
+    }
+
+    const orderId = "FM-" + crypto.randomBytes(8).toString("hex");
     const orderData = {
       orderId,
       userId,
@@ -220,10 +266,25 @@ async function createOrder(req, res, next) {
       dest_lng: destCoords.lng,
       riderCoordinates: { lat: DELIVERY_HUB.lat, lng: DELIVERY_HUB.lng },
       riderName: "Rahul Verma",
-      riderPhone: "+91 98251 44320"
+      riderPhone: "+91 98251 44320",
+      ...(clientOrderKey ? { clientOrderKey } : {})
     };
 
-    const newOrder = await Order.create(orderData);
+    let newOrder;
+    try {
+      newOrder = await Order.create(orderData);
+    } catch (createErr) {
+      for (const d of decremented) {
+        await Product.updateOne({ _id: d.id }, { $inc: { stock: d.qty }, $set: { inStock: true } });
+      }
+      if (clientOrderKey && createErr?.code === 11000) {
+        const existingOrder = await Order.findOne({ userId, clientOrderKey }).lean();
+        if (existingOrder) {
+          return res.json({ success: true, deduplicated: true, message: "Order already confirmed!", order: existingOrder });
+        }
+      }
+      throw createErr;
+    }
 
     const { recordActivity } = require("./activityController");
     await recordActivity(req, "ORDER_PLACED", {
@@ -231,22 +292,6 @@ async function createOrder(req, res, next) {
       totalAmount: newOrder.totalAmount,
       itemCount: sanitizedItems.length
     });
-
-    try {
-      for (const item of sanitizedItems) {
-        const updated = await Product.findOneAndUpdate(
-          { name: item.name, stock: { $gte: item.quantity } },
-          { $inc: { stock: -item.quantity } },
-          { returnDocument: "after" }
-        );
-
-        if (updated && updated.stock <= 0) {
-          await Product.updateOne({ _id: updated._id }, { $set: { inStock: false, stock: 0 } });
-        }
-      }
-    } catch (stockErr) {
-      console.warn("[FreshMart] Non-critical stock decrement warning:", stockErr.message);
-    }
 
     return res.status(201).json({
       success: true,

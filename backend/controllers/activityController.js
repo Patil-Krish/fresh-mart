@@ -61,8 +61,13 @@ async function getRecentActivities(req, res) {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
     const filter = {};
 
+    const { blindIndex } = require("../middleware/auth");
     if (req.query.action) filter.action = String(req.query.action).slice(0, 60);
-    if (req.query.email) filter.userEmail = String(req.query.email).trim().toLowerCase().slice(0, 100);
+    if (req.query.email) {
+      const cleanEmail = String(req.query.email).trim().toLowerCase().slice(0, 100);
+      const emailHash = cleanEmail === "guest" ? "guest" : blindIndex(cleanEmail);
+      filter.userEmail = { $in: [emailHash, cleanEmail] };
+    }
 
     const logs = await ActivityLog.find(filter)
       .sort({ createdAt: -1 })

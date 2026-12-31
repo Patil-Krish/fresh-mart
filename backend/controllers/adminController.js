@@ -2,6 +2,7 @@ const Order = require("../models/Order");
 const User = require("../models/User");
 const Product = require("../models/Product");
 const { isConnected } = require("../config/db");
+const { decryptField } = require("../middleware/auth");
 
 // 1. Admin Dashboard Analytics & Metrics
 async function getDashboardStats(req, res, next) {
@@ -10,16 +11,23 @@ async function getDashboardStats(req, res, next) {
       return res.status(503).json({ success: false, message: "Database temporarily unavailable" });
     }
 
-    const [totalOrders, totalUsers, totalProducts, recentOrders, allUsers, revenueData] = await Promise.all([
+    const [totalOrders, totalUsers, totalProducts, recentOrders, rawUsers, revenueData] = await Promise.all([
       Order.countDocuments(),
       User.countDocuments(),
       Product.countDocuments(),
       Order.find().sort({ createdAt: -1 }).limit(15).lean(),
-      User.find().select("-password").sort({ createdAt: -1 }).limit(15).lean(),
+      User.find().select("-password -emailHash").sort({ createdAt: -1 }).limit(15).lean(),
       Order.aggregate([
         { $group: { _id: null, total: { $sum: "$totalAmount" } } }
       ])
     ]);
+
+    const allUsers = rawUsers.map((u) => ({
+      ...u,
+      email: u.email && u.email.startsWith("enc:v1:") ? decryptField(u.email) : u.email,
+      phone: u.phone && u.phone.startsWith("enc:v1:") ? decryptField(u.phone) : u.phone,
+      address: u.address && u.address.startsWith("enc:v1:") ? decryptField(u.address) : u.address
+    }));
 
     const totalRevenue = revenueData[0] ? revenueData[0].total : 0;
 
