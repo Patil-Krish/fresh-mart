@@ -26,7 +26,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Install root dependencies
         run: npm ci
@@ -34,7 +34,7 @@ jobs:
       - name: Verify syntax and run core unit tests
         run: |
           npm run check
-          node --test test/auth-encryption.test.js test/freshmart.test.js test/tdd-coupon.test.js test/tracking.test.js
+          node --test test/auth-encryption.test.js test/auth-lockout.test.js test/freshmart.test.js test/tdd-coupon.test.js test/tracking.test.js test/assistant.test.js
 
       - name: Install frontend dependencies and lint
         working-directory: frontend
@@ -82,7 +82,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Deploy Cloudflare Worker and Assets
         working-directory: frontend
